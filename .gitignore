@@ -1,0 +1,18 @@
+# OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+override.tf
+override.tf.json
+*_override.tf
+
+# Secrets
+.env
+*.secret
+secrets.auto.tfvars
+
+# Ansible
+*.retry
+ansible/inventory/hosts.yml
