@@ -122,6 +122,8 @@ resource "local_file" "ansible_bitwarden_ids" {
         },
         {
           pve-root = { password = bitwarden-secrets_secret.pve_root_password.id }
+          # Created by you in Bitwarden (docs/TAILSCALE.md); null until then.
+          tailscale = { auth_key = lookup(local.bw_secret_ids, "tailscale/auth-key", null) }
         },
       )
     }),

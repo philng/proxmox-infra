@@ -1,0 +1,29 @@
+# Put the Proxmox node and the guests on the tailnet with Tailscale SSH.
+#   ansible-playbook playbooks/tailscale.yml
+# First run: Tailscale isn't up yet, so connect over the LAN:
+#   VIA_LAN=1 ansible-playbook playbooks/tailscale.yml
+# Needs the tailscale/auth-key secret in Bitwarden (docs/TAILSCALE.md).
+# Home Assistant OS uses the Tailscale add-on instead (see the doc).
+
+- name: Tailscale on the Proxmox node
+  hosts: proxmox
+  become: true
+  tasks:
+    - name: Tailscale
+      ansible.builtin.import_tasks: ../tasks/tailscale.yml
+
+- name: Tailscale in LXCs
+  hosts: lxc
+  become: true
+  tasks:
+    - name: /dev/net/tun passthrough
+      ansible.builtin.import_tasks: ../tasks/lxc-tun.yml
+    - name: Tailscale
+      ansible.builtin.import_tasks: ../tasks/tailscale.yml
+
+- name: Tailscale in VMs
+  hosts: vms
+  become: true
+  tasks:
+    - name: Tailscale
+      ansible.builtin.import_tasks: ../tasks/tailscale.yml

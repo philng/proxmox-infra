@@ -1,0 +1,42 @@
+# Give an LXC /dev/net/tun so Tailscale can run inside it. Runs on the node
+# (delegated), using Proxmox's own device passthrough. This needs root on the
+# node, which is why it's done here and not in tofu (the API token can't).
+- name: Read the container config
+  ansible.builtin.command: pct config {{ proxmox_vmid }}
+  delegate_to: "{{ groups['proxmox'][0] }}"
+  register: lxc_conf
+  changed_when: false
+
+- name: Pass /dev/net/tun into the container
+  when: "'/dev/net/tun' not in lxc_conf.stdout"
+  block:
+    - name: Pick a free devN slot
+      ansible.builtin.set_fact:
+        tun_slot: >-
+          {{ range(0, 10) | reject('in', lxc_conf.stdout_lines
+             | select('match', '^dev[0-9]+:') | map('regex_replace', '^dev([0-9]+):.*$', '\1')
+             | map('int') | list) | first }}
+
+    - name: Add the tun device
+      ansible.builtin.command: pct set {{ proxmox_vmid }} --dev{{ tun_slot }} /dev/net/tun
+      delegate_to: "{{ groups['proxmox'][0] }}"
+      changed_when: true
+
+    - name: Restart the container so it sees the device
+      ansible.builtin.command: pct reboot {{ proxmox_vmid }}
+      delegate_to: "{{ groups['proxmox'][0] }}"
+      when: tailscale_allow_lxc_restart | bool
+      changed_when: true
+
+    - name: Wait for the container to come back
+      ansible.builtin.wait_for_connection:
+        delay: 5
+        timeout: 120
+      when: tailscale_allow_lxc_restart | bool
+
+    - name: Restart needed
+      ansible.builtin.fail:
+        msg: >-
+          /dev/net/tun was added to {{ inventory_hostname }}. Restart it
+          (pct reboot {{ proxmox_vmid }}) and run this playbook again.
+      when: not (tailscale_allow_lxc_restart | bool)

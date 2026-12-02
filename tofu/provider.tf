@@ -10,8 +10,14 @@ provider "proxmox" {
   api_token = data.bitwarden-secrets_secret.proxmox_api_token.value
 
   # Some actions (disk image imports, snippets) need SSH to the node.
+  # It goes over Tailscale by default (proxmox_ssh_address); set it to the
+  # LAN address if Tailscale is down.
   ssh {
     agent    = true
     username = "root"
+    node {
+      name    = var.node_name
+      address = var.proxmox_ssh_address
+    }
   }
 }

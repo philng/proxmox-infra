@@ -4,6 +4,7 @@
 # Created by hand once (docs/BITWARDEN.md):
 #   proxmox/api-token        user@realm!token=uuid for the bpg provider
 #   tofu/state-passphrase    encrypts state (read by scripts/load-secrets.sh)
+#   tailscale/auth-key       joins machines to the tailnet (Ansible)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key

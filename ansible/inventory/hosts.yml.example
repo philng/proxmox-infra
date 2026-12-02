@@ -1,10 +1,18 @@
 # Copy to hosts.yml (git-ignored) and fill in real addresses and VMIDs.
+#
+# Ansible connects over Tailscale (MagicDNS names) by default. If Tailscale
+# is down, run with VIA_LAN=1 to use the LAN addresses and your GitHub SSH
+# keys instead:   VIA_LAN=1 ansible-playbook playbooks/proxmox-host.yml
 all:
+  vars:
+    via_lan: "{{ lookup('env', 'VIA_LAN') | default('0', true) | bool }}"
+    pve_lan: 192.168.1.10
+    pve_tailnet: "pve.{{ tailscale_tailnet }}"
   children:
     proxmox:
       hosts:
         pve:
-          ansible_host: 192.168.1.10 # LAN address, so it works without Tailscale
+          ansible_host: "{{ pve_lan if via_lan else pve_tailnet }}"
           ansible_user: root
     guests:
       children:
@@ -13,17 +21,17 @@ all:
         lxc:
           vars:
             ansible_connection: community.proxmox.proxmox_pct_remote
-            ansible_host: 192.168.1.10 # the Proxmox node, not the container
+            ansible_host: "{{ pve_lan if via_lan else pve_tailnet }}" # the node
             ansible_user: root
           hosts:
             fileserver:
               proxmox_vmid: 100
             adguard:
               proxmox_vmid: 101
-        # VMs are reached over normal SSH.
+        # VMs are reached over SSH: Tailscale first, LAN as the fallback.
         vms:
           hosts:
             # fedora's apps are configured by its own repo; this repo only
-            # manages its root login.
+            # manages its login and Tailscale.
             fedora:
-              ansible_host: 192.168.1.22
+              ansible_host: "{{ '192.168.1.22' if via_lan else 'fedora.' ~ tailscale_tailnet }}"
