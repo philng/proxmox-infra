@@ -1,7 +1,7 @@
 # proxmox-infra
 
 Infrastructure for my Proxmox homelab: the node and its guests
-(fileserver, AdGuard, Fedora server). App config for the Fedora server lives
+(fileserver, AdGuard, Fedora server, Home Assistant OS). App config for the Fedora server lives
 in its own repo; this repo only owns the *machine*.
 
 ```
@@ -55,6 +55,22 @@ ansible-playbook playbooks/proxmox-host.yml --tags updates  # package upgrades
 
 Package upgrades only run with `--tags updates`, because they bring new
 kernels and ZFS modules. Snapshot first and reboot afterwards.
+
+## Home Assistant OS
+
+Defined in `tofu/haos.tf` (q35, UEFI, 2 cores, 4 GB RAM, 32 GB disk on
+`local-zfs`). Creating it takes two steps, because Proxmox can't unpack the
+`.xz` image itself:
+
+```sh
+cd ansible && ansible-playbook playbooks/haos-image.yml   # image -> local:iso
+cd .. && scripts/check-plan.sh && (cd tofu && tofu apply safe.tfplan)
+```
+
+This needs the `TofuGuests` token, not the read-only one. The disk import
+runs over the provider's root SSH connection to the node. The image version
+lives in `ansible/inventory/group_vars/proxmox/haos.yml` and only matters for
+the first boot: HAOS updates itself afterwards.
 
 ## Not in Git
 

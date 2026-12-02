@@ -7,10 +7,13 @@ set -euo pipefail
 src="$(cd "$(dirname "$0")/../tofu" && pwd)"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
-cp "$src"/*.tf "$tmp"/
-[[ -f "$src/.terraform.lock.hcl" ]] && cp "$src/.terraform.lock.hcl" "$tmp"/
-[[ -f "$src/guests.tf" ]] || rm -f "$tmp/imports.tf"
+# Keep the repo layout: tofu reads ../ansible/inventory/group_vars.
+mkdir -p "$tmp/tofu" "$tmp/ansible/inventory"
+cp "$src"/*.tf "$tmp/tofu"/
+[[ -f "$src/.terraform.lock.hcl" ]] && cp "$src/.terraform.lock.hcl" "$tmp/tofu"/
+[[ -f "$src/guests.tf" ]] || rm -f "$tmp/tofu/imports.tf"
+cp -r "$src/../ansible/inventory/group_vars" "$tmp/ansible/inventory"/
 
-cd "$tmp"
+cd "$tmp/tofu"
 tofu init -backend=false -input=false >/dev/null
 tofu validate

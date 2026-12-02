@@ -1,0 +1,94 @@
+# Home Assistant OS VM.
+#
+# Before the first apply that creates it:
+#   1. ansible-playbook playbooks/haos-image.yml   (puts the image on the node)
+#   2. Use the TofuGuests token (docs/SAFETY.md). The read-only token can't
+#      create VMs.
+# The image version comes from ansible/inventory/group_vars/proxmox/haos.yml.
+
+locals {
+  haos = yamldecode(file("${path.module}/../ansible/inventory/group_vars/proxmox/haos.yml"))
+}
+
+variable "haos_vm_id" {
+  description = "VMID for Home Assistant OS. Pick one that's free on the node."
+  type        = number
+  default     = 110
+}
+
+variable "vm_datastore" {
+  description = "Existing Proxmox storage for VM disks (your ZFS storage). Referenced by name only."
+  type        = string
+  default     = "local-zfs"
+}
+
+variable "vm_bridge" {
+  description = "Network bridge for guests"
+  type        = string
+  default     = "vmbr0"
+}
+
+resource "proxmox_virtual_environment_vm" "haos" {
+  node_name   = var.node_name
+  vm_id       = var.haos_vm_id
+  name        = "haos"
+  description = "Home Assistant OS. Managed by OpenTofu (proxmox-infra)."
+  tags        = ["tofu"]
+
+  machine       = "q35"
+  bios          = "ovmf"
+  on_boot       = true
+  started       = true
+  scsi_hardware = "virtio-scsi-single"
+
+  operating_system {
+    type = "l26"
+  }
+
+  # HAOS ships the QEMU guest agent.
+  agent {
+    enabled = true
+  }
+
+  cpu {
+    cores = 2
+    type  = "host"
+  }
+
+  memory {
+    dedicated = 4096
+  }
+
+  # HAOS doesn't boot with Secure Boot keys enrolled.
+  efi_disk {
+    datastore_id      = var.vm_datastore
+    type              = "4m"
+    pre_enrolled_keys = false
+  }
+
+  # Created once by importing the HAOS image, then left alone (ignore_changes).
+  disk {
+    datastore_id = var.vm_datastore
+    file_id      = "${local.haos.haos_image_storage}:iso/haos_ova-${local.haos.haos_version}.img"
+    file_format  = "raw"
+    interface    = "scsi0"
+    size         = 32
+    discard      = "on"
+    ssd          = true
+    iothread     = true
+  }
+
+  network_device {
+    bridge = var.vm_bridge
+    model  = "virtio"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes = [
+      disk,
+      efi_disk,
+      tpm_state,
+    ]
+  }
+}
