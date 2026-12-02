@@ -18,6 +18,19 @@ resource "proxmox_virtual_environment_container" "example" {
 
   # ...generated config...
 
+  # The generated operating_system block has no template_file_id (Proxmox
+  # doesn't remember which template a container came from), but the provider
+  # requires one. Put in any well-formed placeholder. ignore_changes below
+  # keeps it from ever being compared, so it can't trigger a replace.
+  #   operating_system {
+  #     template_file_id = "local:vztmpl/imported-placeholder.tar.zst"
+  #     type             = "debian" # keep whatever was generated
+  #   }
+  #
+  # Never add an initialization.user_account block to an imported container:
+  # changing it forces a replace. Root passwords and keys are handled by
+  # ansible/playbooks/rotate-credentials.yml instead.
+
   # In the generated network_interface block, add the VLAN hook so moving a
   # guest to the homelab VLAN is a one-line change in guest_vlan_ids:
   #   network_interface {
@@ -33,6 +46,7 @@ resource "proxmox_virtual_environment_container" "example" {
       disk,               # root filesystem volume
       mount_point,        # extra volumes and bind mounts of ZFS datasets
       device_passthrough, # /dev/net/tun for Tailscale, added by Ansible
+      operating_system,   # template_file_id is a placeholder (see above)
     ]
   }
 }
