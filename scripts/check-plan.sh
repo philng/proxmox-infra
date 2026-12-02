@@ -7,7 +7,7 @@
 #   cd tofu && tofu apply safe.tfplan
 #
 # Fails if the plan:
-#   - deletes or replaces anything
+#   - deletes or replaces anything (except rotating generated passwords/keys)
 #   - touches any storage resource (storage is never managed here)
 #   - changes the disks, EFI/TPM disks or mount points of an existing guest
 set -euo pipefail
@@ -31,8 +31,12 @@ report() { # $1 = heading, $2 = jq filter producing lines
   fi
 }
 
+# Generated values (passwords, SSH keys, the local IDs file) are replaced on
+# purpose when you rotate credentials. They live only in state and Bitwarden.
 report "plan deletes or replaces resources" '
   .resource_changes[]? | select(.change.actions | index("delete"))
+  | select(((.type | test("^(random_password|tls_private_key|local_file)$"))
+            and (.change.actions | index("create"))) | not)
   | "\(.address) (\(.change.actions | join(" -> ")))"'
 
 report "plan touches storage resources (storage is managed by hand)" '

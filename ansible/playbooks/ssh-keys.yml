@@ -1,0 +1,25 @@
+# Save each guest's SSH private key from Bitwarden to ~/.ssh/proxmox-infra/
+# on this machine, so you can `ssh -i ~/.ssh/proxmox-infra/adguard root@...`.
+#   ansible-playbook playbooks/ssh-keys.yml
+- name: Guest SSH keys from Bitwarden
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    key_dir: "{{ lookup('env', 'HOME') }}/.ssh/proxmox-infra"
+  tasks:
+    - name: Key directory
+      ansible.builtin.file:
+        path: "{{ key_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write private keys
+      ansible.builtin.copy:
+        dest: "{{ key_dir }}/{{ item.key }}"
+        content: "{{ lookup('bitwarden.secrets.lookup', item.value.ssh_private_key) }}\n"
+        mode: "0600"
+      loop: "{{ bitwarden_ids | dict2items | selectattr('value.ssh_private_key', 'defined') }}"
+      loop_control:
+        label: "{{ item.key }}"
+      no_log: true

@@ -29,10 +29,14 @@ docs/      SAFETY.md
    This token can only read. Swap it for the narrow `TofuGuests` role in
    [docs/SAFETY.md](docs/SAFETY.md#api-token) once the import is done and
    you want tofu to manage guests.
-2. `cp .env.example .env` and paste the token, then load it:
-   `set -a; source .env; set +a`
-3. `cd tofu && tofu init`, then commit `tofu/.terraform.lock.hcl`.
+2. **Bitwarden.** Follow [docs/BITWARDEN.md](docs/BITWARDEN.md): one project,
+   one machine account, and the API token from step 1 stored as
+   `proxmox/api-token`. `.env` holds only the Bitwarden access token.
+3. `source scripts/load-secrets.sh`, then `cd tofu && tofu init`, and commit
+   `tofu/.terraform.lock.hcl`.
 4. `pip install pre-commit && pre-commit install` (needs `tofu` and `jq`).
+   This blocks commits that contain secrets (gitleaks, private keys, `.env`,
+   state).
 
 ## Adopting the existing guests
 
@@ -44,6 +48,7 @@ Follow the steps at the top of `tofu/imports.tf`. The key rules:
 ## Everyday use
 
 ```sh
+source scripts/load-secrets.sh              # Bitwarden -> env
 PVE_SSH=root@pve.lan scripts/pre-apply.sh   # backups + ZFS snapshot
 scripts/check-plan.sh                       # plan, refuse anything risky
 (cd tofu && tofu apply safe.tfplan)         # apply exactly that plan
@@ -51,7 +56,12 @@ scripts/check-plan.sh                       # plan, refuse anything risky
 cd ansible
 ansible-playbook playbooks/proxmox-host.yml                 # repos, baseline
 ansible-playbook playbooks/proxmox-host.yml --tags updates  # package upgrades
+ansible-playbook playbooks/rotate-credentials.yml           # on demand only
 ```
+
+The host baseline also enforces break-glass SSH: an exact list of root keys
+from `ansible/inventory/group_vars/proxmox/ssh.yml`, with key-only sshd on
+the LAN. See [docs/BITWARDEN.md](docs/BITWARDEN.md#break-glass-ssh).
 
 Package upgrades only run with `--tags updates`, because they bring new
 kernels and ZFS modules. Snapshot first and reboot afterwards.
@@ -74,5 +84,7 @@ the first boot: HAOS updates itself afterwards.
 
 ## Not in Git
 
-`.env`, `*.tfstate`, `ansible/inventory/hosts.yml`. Back up the state file
-(or enable encryption in `tofu/versions.tf` and store it somewhere safe).
+`.env` (only the Bitwarden access token), `*.tfstate`, `ansible/inventory/hosts.yml`,
+and the generated `ansible/inventory/group_vars/all/bitwarden_ids.yml`.
+State is always encrypted, with the passphrase kept in Bitwarden. Still keep
+a copy of the state file somewhere off the node.

@@ -42,6 +42,7 @@ pveum user token add tofu@pve automation --privsep 1
 pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
 ```
 
+Store the token in Bitwarden as `proxmox/api-token` (docs/BITWARDEN.md).
 `tofu plan` and the import apply only read from Proxmox and write local
 state, so this is all they need. If any plan tries to change something, the
 API refuses it.

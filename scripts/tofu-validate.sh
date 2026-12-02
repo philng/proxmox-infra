@@ -15,5 +15,6 @@ cp "$src"/*.tf "$tmp/tofu"/
 cp -r "$src/../ansible/inventory/group_vars" "$tmp/ansible/inventory"/
 
 cd "$tmp/tofu"
+export TF_VAR_state_passphrase="validate-only-not-a-real-passphrase"
 tofu init -backend=false -input=false >/dev/null
 tofu validate

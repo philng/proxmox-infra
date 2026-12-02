@@ -1,0 +1,5 @@
+# pip install -r requirements.txt   (use a virtualenv)
+ansible-core>=2.17
+bitwarden-sdk   # bitwarden.secrets lookup
+passlib         # password_hash on Python 3.13+
+paramiko        # proxmox_pct_remote connection

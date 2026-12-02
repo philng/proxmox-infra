@@ -10,20 +10,43 @@ terraform {
       # (.terraform.lock.hcl, commit it) pins the exact version you tested.
       version = "~> 0.107.0"
     }
+    # Bitwarden's official Secrets Manager provider (published on the
+    # HashiCorp registry, so the full address is needed).
+    bitwarden-secrets = {
+      source  = "registry.terraform.io/bitwarden/bitwarden-secrets"
+      version = "~> 1.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.0"
+    }
+    local = {
+      source  = "hashicorp/local"
+      version = "~> 2.5"
+    }
   }
 
-  # Optional: encrypt state at rest (OpenTofu-only feature).
-  # Uncomment and set TF_VAR_state_passphrase before first apply.
-  #
-  # encryption {
-  #   key_provider "pbkdf2" "main" {
-  #     passphrase = var.state_passphrase
-  #   }
-  #   method "aes_gcm" "main" {
-  #     keys = key_provider.pbkdf2.main
-  #   }
-  #   state {
-  #     method = method.aes_gcm.main
-  #   }
-  # }
+  # State and plan files hold generated passwords and SSH keys, so they are
+  # always encrypted. The passphrase lives in Bitwarden (tofu/state-passphrase)
+  # and `source scripts/load-secrets.sh` exports it as TF_VAR_state_passphrase.
+  encryption {
+    key_provider "pbkdf2" "main" {
+      passphrase = var.state_passphrase
+    }
+    method "aes_gcm" "main" {
+      keys = key_provider.pbkdf2.main
+    }
+    state {
+      method   = method.aes_gcm.main
+      enforced = true
+    }
+    plan {
+      method   = method.aes_gcm.main
+      enforced = true
+    }
+  }
 }

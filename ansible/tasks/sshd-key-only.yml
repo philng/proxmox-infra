@@ -1,0 +1,30 @@
+# Key-only SSH: no passwords over SSH, root only with a key. Regular sshd keeps
+# running on all interfaces, so LAN access works even if Tailscale is down.
+- name: Check for sshd
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config
+  register: sshd_config
+
+- name: Key-only sshd
+  when: sshd_config.stat.exists
+  block:
+    - name: Make sure drop-in configs are read first
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        line: Include /etc/ssh/sshd_config.d/*.conf
+        insertbefore: BOF
+        validate: sshd -t -f %s
+      notify: Restart sshd
+
+    - name: Disable password logins over SSH
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-proxmox-infra.conf
+        content: |
+          # Managed by proxmox-infra (Ansible)
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PermitRootLogin prohibit-password
+          PubkeyAuthentication yes
+        mode: "0644"
+        validate: sshd -t -f %s
+      notify: Restart sshd

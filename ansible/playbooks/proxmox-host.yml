@@ -7,7 +7,23 @@
 - name: Proxmox host baseline
   hosts: proxmox
   become: true
+  handlers:
+    - name: Handlers
+      ansible.builtin.import_tasks: ../tasks/handlers.yml
   tasks:
+    # Break-glass access: an exact list of root keys plus key-only sshd on
+    # the LAN, independent of Tailscale. Keys come from GitHub; see
+    # inventory/group_vars/proxmox/ssh.yml. The key step fails safe, and
+    # password SSH is only turned off after it succeeds.
+    - name: Break-glass SSH keys (exact list from GitHub)
+      ansible.builtin.import_tasks: ../tasks/break-glass-keys.yml
+      when: break_glass_ssh_enabled | default(true)
+      tags: [ssh]
+    - name: Key-only SSH
+      ansible.builtin.import_tasks: ../tasks/sshd-key-only.yml
+      when: break_glass_ssh_enabled | default(true)
+      tags: [ssh]
+
     - name: Package repositories (no subscription)
       # Disable if you have a subscription or manage repos another way
       when: proxmox_use_no_subscription | default(true)

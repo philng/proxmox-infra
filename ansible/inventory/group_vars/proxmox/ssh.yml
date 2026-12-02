@@ -1,0 +1,15 @@
+# Who can SSH in as root on the Proxmox host.
+#
+# Source of truth: your GitHub account (GitHub > Settings > SSH and GPG keys).
+# Ansible fetches https://github.com/<user>.keys and makes root's
+# authorized_keys match EXACTLY those keys + root_extra_authorized_keys
+# (+ the node's own key, which Proxmox needs). Keys not listed are removed.
+#
+# Fails safe: if GitHub can't be reached or returns no keys, the file is
+# left untouched.
+break_glass_ssh_enabled: true
+github_ssh_keys_user: philng
+
+# Keys that aren't on GitHub, e.g. an offline hardware key:
+#   - sk-ssh-ed25519@openssh.com AAAA... yubikey-backup
+root_extra_authorized_keys: []

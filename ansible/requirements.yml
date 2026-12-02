@@ -1,0 +1,4 @@
+# ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: community.proxmox # proxmox_pct_remote: reach LXCs through the node
+  - name: bitwarden.secrets # Bitwarden Secrets Manager lookup

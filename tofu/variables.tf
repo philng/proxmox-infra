@@ -4,8 +4,8 @@ variable "node_name" {
   default     = "pve"
 }
 
-# Only needed if you enable state encryption in versions.tf
-# variable "state_passphrase" {
-#   type      = string
-#   sensitive = true
-# }
+variable "state_passphrase" {
+  description = "Encrypts state and plans. Comes from Bitwarden via scripts/load-secrets.sh."
+  type        = string
+  sensitive   = true
+}

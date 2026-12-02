@@ -1,0 +1,103 @@
+# Make root's authorized_keys on the Proxmox host match the GitHub keys plus
+# root_extra_authorized_keys, without ever locking out the person running this.
+# Every check runs BEFORE the file is written; any failure leaves it untouched.
+- name: Fetch SSH keys from GitHub
+  ansible.builtin.uri:
+    url: "https://github.com/{{ github_ssh_keys_user }}.keys"
+    return_content: true
+    timeout: 15
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: github_keys
+  failed_when: false
+
+- name: Collect the allowed keys
+  ansible.builtin.set_fact:
+    github_key_list: >-
+      {{ (github_keys.content | default('')).splitlines()
+         | map('trim') | select('match', '^(ssh-|ecdsa-|sk-)') | list }}
+
+- name: GitHub must answer with at least one key
+  ansible.builtin.assert:
+    that:
+      - github_keys.status | default(0) == 200
+      - github_key_list | length > 0
+    fail_msg: >-
+      Couldn't get keys from https://github.com/{{ github_ssh_keys_user }}.keys
+      (status {{ github_keys.status | default('none') }}). authorized_keys was NOT changed.
+    quiet: true
+
+- name: Need at least two keys in total
+  ansible.builtin.assert:
+    that: (github_key_list + root_extra_authorized_keys) | length >= 2
+    fail_msg: >-
+      Only one key would be allowed. Add a second key on GitHub (e.g. a
+      Bitwarden SSH-agent key) or to root_extra_authorized_keys.
+    quiet: true
+
+- name: Read the keys in your local ssh-agent
+  ansible.builtin.command: ssh-add -L
+  delegate_to: localhost
+  become: false
+  run_once: true
+  changed_when: false
+  failed_when: false
+  register: agent_keys
+
+# Compare only "type base64", ignoring comments.
+- name: Refuse a list that would lock you out
+  ansible.builtin.assert:
+    that: >-
+      (agent_keys.stdout_lines | map('split') | map('batch', 2) | map('first') | map('join', ' ') | list)
+      | intersect((github_key_list + root_extra_authorized_keys) | map('split') | map('batch', 2) | map('first') | map('join', ' ') | list)
+      | length > 0
+    fail_msg: >-
+      None of the keys in your ssh-agent are on GitHub or in
+      root_extra_authorized_keys, so this run could lock you out. Load one
+      with ssh-add and try again. authorized_keys was NOT changed.
+    quiet: true
+
+- name: Find where root's authorized_keys really lives
+  ansible.builtin.stat:
+    path: /root/.ssh/authorized_keys
+  register: root_ak
+
+# Proxmox may symlink it to /etc/pve/priv/authorized_keys; write the target so
+# the symlink survives.
+- name: Pick the authorized_keys path
+  ansible.builtin.set_fact:
+    root_ak_path: "{{ root_ak.stat.lnk_source if (root_ak.stat.islnk | default(false)) else '/root/.ssh/authorized_keys' }}"
+
+- name: Read the node's own public keys (Proxmox needs them)
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: [/root/.ssh/id_rsa.pub, /root/.ssh/id_ed25519.pub]
+  register: node_keys
+  failed_when: false
+
+- name: Write root's authorized_keys (exact list)
+  ansible.builtin.copy:
+    dest: "{{ root_ak_path }}"
+    mode: "0600"
+    backup: true
+    content: |
+      # Managed by proxmox-infra (Ansible). Edit keys on GitHub, not here.
+      # https://github.com/{{ github_ssh_keys_user }}.keys
+      {% for k in github_key_list %}
+      {{ k }} github-{{ github_ssh_keys_user }}
+      {% endfor %}
+      # root_extra_authorized_keys
+      {% for k in root_extra_authorized_keys %}
+      {{ k }}
+      {% endfor %}
+      # this node
+      {% for r in node_keys.results if r.content is defined %}
+      {{ r.content | b64decode | trim }}
+      {% endfor %}
+
+- name: Reconnect to prove key login still works
+  ansible.builtin.meta: reset_connection
+
+- name: Key login check
+  ansible.builtin.ping:
