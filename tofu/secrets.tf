@@ -1,0 +1,36 @@
+# Everything secret lives in the Bitwarden Secrets Manager project below.
+# Secrets are found by their name (key), so no IDs need copying around.
+#
+# Created by hand once (docs/BITWARDEN.md):
+#   proxmox/api-token        user@realm!token=uuid for the bpg provider
+#   tofu/state-passphrase    encrypts state (read by scripts/load-secrets.sh)
+#
+# Created and rotated by tofu (credentials.tf):
+#   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key
+#   pve/root-password, haos/owner-password
+
+variable "bitwarden_project" {
+  description = "Name of the Bitwarden Secrets Manager project that holds this repo's secrets"
+  type        = string
+  default     = "proxmox-infra"
+}
+
+data "bitwarden-secrets_projects" "all" {}
+data "bitwarden-secrets_list_secrets" "all" {}
+
+locals {
+  bw_project_ids = [for p in data.bitwarden-secrets_projects.all.projects : p.id if p.name == var.bitwarden_project]
+  bw_project_id  = one(local.bw_project_ids)
+  bw_secret_ids  = { for s in data.bitwarden-secrets_list_secrets.all.secrets : s.key => s.id }
+}
+
+check "bitwarden_project_exists" {
+  assert {
+    condition     = length(local.bw_project_ids) == 1
+    error_message = "Bitwarden project \"${var.bitwarden_project}\" not found, or the machine account can't see it. See docs/BITWARDEN.md."
+  }
+}
+
+data "bitwarden-secrets_secret" "proxmox_api_token" {
+  id = local.bw_secret_ids["proxmox/api-token"]
+}

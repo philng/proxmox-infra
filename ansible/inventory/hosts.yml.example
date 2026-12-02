@@ -1,18 +1,29 @@
-# Copy to hosts.yml (git-ignored) and fill in real addresses.
+# Copy to hosts.yml (git-ignored) and fill in real addresses and VMIDs.
 all:
   children:
     proxmox:
       hosts:
         pve:
-          ansible_host: 192.168.1.10
+          ansible_host: 192.168.1.10 # LAN address, so it works without Tailscale
           ansible_user: root
     guests:
-      hosts:
-        fileserver:
-          ansible_host: 192.168.1.20
-        adguard:
-          ansible_host: 192.168.1.21
-        # fedora is configured by its own repo; listed here only for
-        # host-level basics (updates, SSH keys) if you want that.
-        fedora:
-          ansible_host: 192.168.1.22
+      children:
+        # LXCs are reached THROUGH the node (pct exec), so they need no SSH
+        # access of their own and a broken sshd inside can't lock you out.
+        lxc:
+          vars:
+            ansible_connection: community.proxmox.proxmox_pct_remote
+            ansible_host: 192.168.1.10 # the Proxmox node, not the container
+            ansible_user: root
+          hosts:
+            fileserver:
+              proxmox_vmid: 100
+            adguard:
+              proxmox_vmid: 101
+        # VMs are reached over normal SSH.
+        vms:
+          hosts:
+            # fedora's apps are configured by its own repo; this repo only
+            # manages its root login.
+            fedora:
+              ansible_host: 192.168.1.22

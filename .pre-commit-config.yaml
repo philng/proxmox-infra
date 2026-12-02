@@ -12,6 +12,12 @@ repos:
       - id: check-added-large-files
       - id: detect-private-key
 
+  # Scans for API tokens, private keys, passwords etc. in staged files.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1
     hooks:
@@ -31,8 +37,8 @@ repos:
       - id: no-secrets-or-state
         name: block secrets and tofu state from being committed
         language: fail
-        entry: "never commit .env, state or secret tfvars files"
-        files: '(^|/)(\.env|[^/]*\.tfstate(\.[^/]*)?|secrets\.auto\.tfvars|[^/]*\.secret)$'
+        entry: "never commit .env, state, plans, secret tfvars or private key files"
+        files: '(^|/)(\.env(\.(?!example$)[^/]+)?|[^/]*\.tfstate(\.[^/]*)?|[^/]*\.tfplan|secrets\.auto\.tfvars|[^/]*\.secret|id_(rsa|ed25519|ecdsa)(_sk)?|[^/]*\.(pem|key))$'
 
       - id: tofu-fmt
         name: tofu fmt
