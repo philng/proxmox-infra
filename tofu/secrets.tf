@@ -5,6 +5,8 @@
 #   proxmox/api-token        user@realm!token=uuid for the bpg provider
 #   tofu/state-passphrase    encrypts state (read by scripts/load-secrets.sh)
 #   tailscale/auth-key       joins machines to the tailnet (Ansible)
+#   tailscale/oauth-client-id, tailscale/oauth-client-secret
+#                            manage the tailnet policy (tailscale.tf)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key

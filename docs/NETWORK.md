@@ -1,0 +1,89 @@
+# Network isolation
+
+Goal: nothing on Proxmox (the node, LXCs, VMs) can reach your home computers,
+and guests can't reach each other unless something needs it. There are three
+layers, each covering a different path:
+
+| Path | Layer | Status |
+|---|---|---|
+| Over Tailscale | Tailnet policy (`tofu/tailscale.tf`) | **In code.** Default deny; `tag:homelab` is never a source. |
+| Guest → home LAN | Proxmox firewall now; UniFi VLAN + zone firewall later | **In code**, off until you enable it. UniFi lives in its own project. |
+| Guest → guest | Proxmox firewall | **In code**, off until you enable it. |
+
+## Tailscale (done in code)
+
+`tofu/tailscale.tf` owns the whole tailnet policy:
+- You can reach your own devices and the homelab on the listed ports.
+- Only you can use Tailscale SSH into the homelab (`root`, `autogroup:nonroot`).
+- No rule has `tag:homelab` as a source, so tagged machines can't open
+  connections to your devices or to each other over Tailscale.
+- Tailscale rejects any update that breaks the policy's `tests` block, which
+  checks exactly these promises.
+
+Setup: in the admin console go to *Settings → OAuth clients → Generate*,
+select the **Policy file: write** scope, and save the ID and secret in
+Bitwarden as `tailscale/oauth-client-id` and `tailscale/oauth-client-secret`.
+Check that `tailscale_owner` (default `philng@github`) matches your login on
+the *Users* page.
+
+**The first apply replaces your current policy.** Anything you added in the
+admin console that isn't here will be removed.
+
+## Proxmox firewall (in code, off by default)
+
+`ansible/playbooks/firewall.yml`, configured in
+`ansible/inventory/group_vars/all/firewall.yml`:
+
+- **Each guest:** inbound DROP, except the ports it serves, and only from the
+  home LAN. Outbound to the home LAN DROP, except the router and listed
+  hosts (e.g. HAOS → Lutron bridge). So guests can't reach each other or
+  your computers, even before there's a VLAN.
+- **The node:** everything on `tailscale0` (the tailnet policy decides), plus
+  SSH, the web UI and SPICE from the home LAN.
+- The node's rules are written **before** the datacenter firewall is turned
+  on, the rules are compiled as a check, and the playbook reconnects at the
+  end to prove you can still log in.
+
+To turn it on:
+1. Check `home_lan_cidr`, `home_lan_gateway`, the VMIDs, the Lutron IP and
+   each guest's ports in `firewall.yml`.
+2. Make sure each guest's NIC has `firewall = true` (HAOS does already;
+   imported guests get it from `guests.tf.example`), then apply tofu.
+3. Set `proxmox_firewall_enabled: true` and run
+   `ansible-playbook playbooks/firewall.yml` from a machine on the home LAN.
+   If something goes wrong, the physical console still works, and
+   `pve-firewall stop` turns it off.
+
+## VLANs (Proxmox side ready; UniFi in its own project)
+
+Each guest takes an optional VLAN tag from `guest_vlan_ids` (tofu). It's
+unset by default, so nothing changes until you set it:
+
+```hcl
+# tofu/terraform.tfvars
+guest_vlan_ids = { haos = 30, adguard = 30, fileserver = 30, fedora = 30 }
+```
+
+Before you set any tags, make `vmbr0` VLAN-aware on the node (*Node → System
+→ Network → vmbr0 → VLAN aware*, then *Apply Configuration*). This changes
+the host's network config, so it's done by hand, with console access ready.
+Keep the Proxmox node itself untagged on the home LAN, so losing the VLAN
+never locks you out of the web UI.
+
+### What the UniFi project needs to match
+
+| Item | Value assumed here |
+|---|---|
+| Homelab VLAN ID | **30** (`guest_vlan_ids`) |
+| Home LAN | `192.168.1.0/24` (`home_lan_cidr`), untagged, with the Proxmox node on it |
+| Switch port to the node | Trunk: native = home LAN, tagged = 30 |
+| Homelab → internet | Allow |
+| Homelab → home LAN | **Block**, except the rules below |
+| HAOS → Lutron bridge | Allow TCP 23, 8081, 8083 to the bridge's IP |
+| HAOS ↔ home LAN discovery | mDNS (UDP 5353) reflector between home LAN and homelab, for HomeKit, Cast and other discovered devices |
+| Home LAN → homelab | Allow 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445 (fileserver), 22 |
+| Homelab → homelab | Block between clients if the UniFi zone supports it (the Proxmox firewall covers this anyway) |
+| DNS | If AdGuard is the home LAN's DNS, allow home LAN → AdGuard 53 |
+
+If any of these change in UniFi, update `firewall.yml` and `guest_vlan_ids`
+here to match.

@@ -20,30 +20,10 @@ keeps listening on the LAN with key-only logins.
    `tail1234.ts.net`. Put it in
    `ansible/inventory/group_vars/all/tailscale.yml` (`tailscale_tailnet`) and
    in `.env` (`PROXMOX_VE_ENDPOINT`).
-2. **Add the tag and SSH rules** in *Access controls* (policy file). Merge
-   these into what's there and replace `you@example.com` with your login:
-   ```jsonc
-   {
-     "tagOwners": {
-       "tag:homelab": ["you@example.com"]
-     },
-     "grants": [
-       // You can reach everything in the homelab
-       { "src": ["you@example.com"], "dst": ["tag:homelab"], "ip": ["*"] }
-     ],
-     "ssh": [
-       {
-         // "accept" (not "check") so Ansible isn't stopped by browser re-auth
-         "action": "accept",
-         "src": ["you@example.com"],
-         "dst": ["tag:homelab"],
-         "users": ["root", "autogroup:nonroot"]
-       }
-     ]
-   }
-   ```
-   If your policy still uses `acls` instead of `grants`, the equivalent is
-   `{ "action": "accept", "src": ["you@example.com"], "dst": ["tag:homelab:*"] }`.
+2. **Tag and SSH rules are managed in code** (`tofu/tailscale.tf`, see
+   [NETWORK.md](NETWORK.md)). Create the OAuth client described there so
+   tofu can write the policy, and apply it before joining machines. Joining
+   with `tag:homelab` needs the tag to exist first.
 3. **Create an auth key** (*Settings → Keys → Generate auth key*):
    reusable, pre-approved, tagged `tag:homelab`. Machines with a tag don't
    have key expiry, and the auth key is only needed to join, so it can expire

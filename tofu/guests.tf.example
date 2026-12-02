@@ -18,6 +18,15 @@ resource "proxmox_virtual_environment_container" "example" {
 
   # ...generated config...
 
+  # In the generated network_interface block, add the VLAN hook so moving a
+  # guest to the homelab VLAN is a one-line change in guest_vlan_ids:
+  #   network_interface {
+  #     name    = "eth0"
+  #     bridge  = var.vm_bridge
+  #     vlan_id  = lookup(var.guest_vlan_ids, "fileserver", null)
+  #     firewall = true  # needed for the Proxmox firewall rules to apply
+  #   }
+
   lifecycle {
     prevent_destroy = true
     ignore_changes = [

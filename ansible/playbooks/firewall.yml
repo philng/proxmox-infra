@@ -1,0 +1,84 @@
+# Proxmox firewall: guests can't reach each other or the home LAN; only the
+# home LAN can reach the ports each guest serves.
+#   ansible-playbook playbooks/firewall.yml
+# Does nothing until proxmox_firewall_enabled: true (group_vars/all/firewall.yml).
+#
+# Order matters: the node's own rules (Tailscale + LAN management) are written
+# BEFORE the datacenter firewall is switched on, and login is re-checked after.
+# Tailscale traffic between guests is filtered by the tailnet policy instead.
+- name: Proxmox firewall
+  hosts: proxmox
+  become: true
+  vars:
+    fw_dir: /etc/pve/firewall
+  tasks:
+    - name: Firewall is off in config
+      ansible.builtin.meta: end_play
+      when: not (proxmox_firewall_enabled | bool)
+
+    # /etc/pve is Proxmox's cluster filesystem: no chmod, no atomic rename.
+    - name: Node rules (written first so you're never cut off)
+      ansible.builtin.copy: # noqa: risky-file-permissions
+        dest: "/etc/pve/nodes/{{ ansible_facts['hostname'] }}/host.fw"
+        unsafe_writes: true
+        content: |
+          # Managed by proxmox-infra (Ansible)
+          [OPTIONS]
+          enable: 1
+
+          [RULES]
+          IN ACCEPT -i tailscale0 # all Tailscale traffic; the tailnet policy decides
+          IN ACCEPT -p udp -dport 41641 # Tailscale direct connections
+          IN ACCEPT -source {{ home_lan_cidr }} -p tcp -dport 22 # SSH fallback
+          IN ACCEPT -source {{ home_lan_cidr }} -p tcp -dport 8006 # web UI
+          IN ACCEPT -source {{ home_lan_cidr }} -p tcp -dport 3128 # SPICE proxy
+
+    - name: Guest rules
+      ansible.builtin.copy: # noqa: risky-file-permissions
+        dest: "{{ fw_dir }}/{{ item.value.vmid }}.fw"
+        unsafe_writes: true
+        content: |
+          # Managed by proxmox-infra (Ansible): {{ item.key }}
+          [OPTIONS]
+          enable: 1
+          policy_in: DROP
+          policy_out: ACCEPT
+
+          [RULES]
+          {% for p in item.value.in | default([]) %}
+          IN ACCEPT -source {{ home_lan_cidr }} -p {{ p.split('/')[0] }} -dport {{ p.split('/')[1] }}
+          {% endfor %}
+          IN ACCEPT -p udp -dport 41641 # Tailscale direct connections
+          OUT ACCEPT -dest {{ home_lan_gateway }} # router / DNS / internet
+          {% for h in item.value.out | default([]) %}
+          OUT ACCEPT -dest {{ h }}
+          {% endfor %}
+          OUT DROP -dest {{ home_lan_cidr }} # nothing else on the home LAN
+      loop: "{{ guest_firewall | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Check the rules compile
+      ansible.builtin.command: pve-firewall compile
+      changed_when: false
+
+    - name: Turn on the datacenter firewall
+      ansible.builtin.copy: # noqa: risky-file-permissions
+        dest: "{{ fw_dir }}/cluster.fw"
+        unsafe_writes: true
+        content: |
+          # Managed by proxmox-infra (Ansible)
+          [OPTIONS]
+          enable: 1
+          policy_in: DROP
+          policy_out: ACCEPT
+
+    - name: Wait for the firewall to apply
+      ansible.builtin.pause:
+        seconds: 15
+
+    - name: Reconnect to prove you can still get in
+      ansible.builtin.meta: reset_connection
+
+    - name: Login check
+      ansible.builtin.ping:

@@ -1,0 +1,27 @@
+# Proxmox firewall (docs/NETWORK.md). OFF until you flip this: turning it on
+# also filters the node itself, so read the doc first.
+proxmox_firewall_enabled: false
+
+# Your home LAN, the only network allowed to open connections to guests.
+home_lan_cidr: 192.168.1.0/24
+# Router / DNS the guests may still talk to on the home LAN.
+home_lan_gateway: 192.168.1.1
+
+# Per-guest inbound ports (from the home LAN only) and extra LAN hosts each
+# guest may reach. Everything else between guests, and from guests to the
+# home LAN, is dropped.
+guest_firewall:
+  fileserver:
+    vmid: 100
+    in: ["tcp/445", "tcp/22"]
+  adguard:
+    vmid: 101
+    in: ["tcp/53", "udp/53", "tcp/80", "tcp/443", "tcp/3000", "tcp/22"]
+  fedora:
+    vmid: 102
+    in: ["tcp/22"]
+  haos:
+    vmid: 110
+    in: ["tcp/8123"]
+    # Lutron bridge (set its real IP). Ports: 23, 8081, 8083.
+    out: ["192.168.1.50"]

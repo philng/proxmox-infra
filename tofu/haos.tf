@@ -79,8 +79,10 @@ resource "proxmox_virtual_environment_vm" "haos" {
   }
 
   network_device {
-    bridge = var.vm_bridge
-    model  = "virtio"
+    bridge   = var.vm_bridge
+    model    = "virtio"
+    vlan_id  = lookup(var.guest_vlan_ids, "haos", null)
+    firewall = true # lets the Proxmox firewall filter this NIC (docs/NETWORK.md)
   }
 
   lifecycle {
