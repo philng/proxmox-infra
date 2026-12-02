@@ -1,0 +1,6 @@
+# Lint only the Ansible code, at the strictest profile it already passes.
+profile: production
+exclude_paths:
+  - .github/
+  - .pre-commit-config.yaml
+  - tofu/

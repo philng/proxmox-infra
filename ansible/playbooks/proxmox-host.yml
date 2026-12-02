@@ -1,23 +1,63 @@
 # Baseline for the Proxmox node itself. Start small; add tasks as you go.
+#
+# STORAGE IS OFF LIMITS. This repo never touches ZFS pools, datasets, disks
+# or partitions. Do not add tasks that use zpool/zfs, community.general.zfs*,
+# parted, filesystem, lvg/lvol, mount, or that write to /dev/*.
+# scripts/check-guards.sh enforces this in CI.
 - name: Proxmox host baseline
   hosts: proxmox
   become: true
   tasks:
-    - name: Use the no-subscription repo
-      ansible.builtin.copy:
-        dest: /etc/apt/sources.list.d/pve-no-subscription.sources
-        content: |
-          Types: deb
-          URIs: http://download.proxmox.com/debian/pve
-          Suites: {{ ansible_distribution_release }}
-          Components: pve-no-subscription
-          Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
-        mode: "0644"
+    - name: Package repositories (no subscription)
       # Disable if you have a subscription or manage repos another way
       when: proxmox_use_no_subscription | default(true)
+      block:
+        # Assumes PVE 9 (Debian trixie). On PVE 8 the keyring lives at
+        # /etc/apt/trusted.gpg.d/proxmox-release-bookworm.gpg instead.
+        - name: Use the no-subscription repo
+          ansible.builtin.copy:
+            dest: /etc/apt/sources.list.d/pve-no-subscription.sources
+            content: |
+              Types: deb
+              URIs: http://download.proxmox.com/debian/pve
+              Suites: {{ ansible_distribution_release }}
+              Components: pve-no-subscription
+              Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+            mode: "0644"
 
+        # Without a subscription the enterprise repos return 401 and make
+        # every `apt update` fail. Covers both PVE and Ceph enterprise repos.
+        - name: Find enterprise repo files
+          ansible.builtin.find:
+            paths: /etc/apt/sources.list.d
+            patterns: ["pve-enterprise.*", "ceph.*"]
+            contains: 'enterprise\.proxmox\.com'
+          register: enterprise_repos
+
+        - name: Disable enterprise repos (deb822 .sources)
+          ansible.builtin.lineinfile:
+            path: "{{ item.path }}"
+            regexp: '^Enabled:'
+            line: "Enabled: no"
+            insertafter: '^Types:'
+          loop: "{{ enterprise_repos.files | selectattr('path', 'search', '\\.sources$') | list }}"
+          loop_control:
+            label: "{{ item.path }}"
+
+        - name: Disable enterprise repos (one-line .list)
+          ansible.builtin.replace:
+            path: "{{ item.path }}"
+            regexp: '^(deb\s)'
+            replace: '# \1'
+          loop: "{{ enterprise_repos.files | selectattr('path', 'search', '\\.list$') | list }}"
+          loop_control:
+            label: "{{ item.path }}"
+
+    # Upgrades pull in new kernels and ZFS modules, so they only run when you
+    # ask for them:  ansible-playbook playbooks/proxmox-host.yml --tags updates
+    # Take a snapshot first (see docs/SAFETY.md) and reboot afterwards.
     - name: Update packages
       ansible.builtin.apt:
         update_cache: true
         upgrade: dist
-      tags: [updates]
+      tags: [updates, never]
