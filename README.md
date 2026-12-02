@@ -42,7 +42,9 @@ docs/      SAFETY.md
 
 **Tailscale first** ([docs/TAILSCALE.md](docs/TAILSCALE.md)): you, Ansible
 and tofu all use the tailnet names. **LAN SSH with your GitHub keys** is the
-fallback (`VIA_LAN=1` for Ansible).
+fallback (`VIA_LAN=1` for Ansible). Who can reach what is in
+[docs/NETWORK.md](docs/NETWORK.md): the tailnet policy is managed in code
+(`tofu/tailscale.tf`), and the homelab can never connect out to your devices.
 
 ## Adopting the existing guests
 

@@ -16,6 +16,10 @@ terraform {
       source  = "registry.terraform.io/bitwarden/bitwarden-secrets"
       version = "~> 1.0"
     }
+    tailscale = {
+      source  = "tailscale/tailscale"
+      version = "~> 0.30.0"
+    }
     random = {
       source  = "hashicorp/random"
       version = "~> 3.6"
