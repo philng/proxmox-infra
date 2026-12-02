@@ -38,6 +38,12 @@ docs/      SAFETY.md
    This blocks commits that contain secrets (gitleaks, private keys, `.env`,
    state).
 
+## Getting in
+
+**Tailscale first** ([docs/TAILSCALE.md](docs/TAILSCALE.md)): you, Ansible
+and tofu all use the tailnet names. **LAN SSH with your GitHub keys** is the
+fallback (`VIA_LAN=1` for Ansible).
+
 ## Adopting the existing guests
 
 Follow the steps at the top of `tofu/imports.tf`. The key rules:
@@ -57,6 +63,7 @@ cd ansible
 ansible-playbook playbooks/proxmox-host.yml                 # repos, baseline
 ansible-playbook playbooks/proxmox-host.yml --tags updates  # package upgrades
 ansible-playbook playbooks/rotate-credentials.yml           # on demand only
+ansible-playbook playbooks/tailscale.yml                    # join the tailnet
 ```
 
 The host baseline also enforces break-glass SSH: an exact list of root keys

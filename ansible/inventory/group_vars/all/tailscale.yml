@@ -1,0 +1,8 @@
+# Tailscale is the PRIMARY way in. LAN SSH with GitHub keys is the fallback
+# (VIA_LAN=1 ansible-playbook ...). See docs/TAILSCALE.md.
+tailscale_tags: ["tag:homelab"]
+tailscale_ssh: true
+# Your tailnet's MagicDNS suffix, e.g. tail1234.ts.net (admin console > DNS).
+tailscale_tailnet: tail0000.ts.net
+# Restart an LXC once after giving it /dev/net/tun (Tailscale needs it).
+tailscale_allow_lxc_restart: true
