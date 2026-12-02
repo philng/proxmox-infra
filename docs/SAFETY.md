@@ -1,0 +1,108 @@
+# Keeping the ZFS pools safe
+
+The pools hold the data that matters. This repo is built so that nothing in
+it can modify or destroy them, and so that a mistake in the guest code gets
+caught before it reaches the node.
+
+## What this repo never touches
+
+- **ZFS pools and datasets.** They are created and changed by hand on the
+  node. The tofu provider can't manage pools anyway, and the Ansible playbooks
+  have no tasks for `zpool`, `zfs`, disks, partitions or mounts.
+- **Proxmox storage entries** (Datacenter → Storage, e.g. `local-zfs`). Guests
+  refer to them by name only. See `tofu/storage.tf`.
+- **Guest disks and mount points**, once a guest exists. Every guest carries
+  `ignore_changes` on its disks and mount points (template:
+  `tofu/guests.tf.example`), so tofu never resizes, moves or recreates them.
+  Change disks in the Proxmox UI.
+
+`scripts/check-guards.sh` enforces all three on every commit (pre-commit) and
+every PR (GitHub Actions).
+
+## Layers of protection
+
+| Layer | Stops |
+|---|---|
+| Read-only token (`PVEAuditor`) during import | Any write at all. Proxmox refuses it. |
+| Narrow `TofuGuests` role afterwards | Storage admin (`Datastore.Allocate`), node changes (`Sys.Modify`), permissions changes. |
+| `prevent_destroy` on every guest | Any plan that deletes or replaces a guest (and with it, its volumes). |
+| `ignore_changes` on disks and mount points | Disk resizes, moves and detaches. |
+| `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. |
+| `scripts/pre-apply.sh` | Applying without a recent backup of every guest; takes a recursive snapshot of every pool. |
+| CI and pre-commit | Code that drops a guard, adds storage resources, or lets Ansible touch storage. |
+
+## API token
+
+**Phase 1, mirroring the existing setup: read only.**
+
+```sh
+# On the node
+pveum user add tofu@pve
+pveum user token add tofu@pve automation --privsep 1
+pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
+```
+
+`tofu plan` and the import apply only read from Proxmox and write local
+state, so this is all they need. If any plan tries to change something, the
+API refuses it.
+
+**Phase 2, managing guests: a narrow role with no storage admin.**
+
+```sh
+pveum role add TofuGuests -privs "VM.Allocate VM.Audit VM.Clone \
+  VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk \
+  VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options \
+  VM.Migrate VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit \
+  SDN.Use Sys.Audit"
+
+pveum acl modify / --tokens 'tofu@pve!automation' --roles TofuGuests
+pveum acl delete / --tokens 'tofu@pve!automation' --roles PVEAuditor
+```
+
+Left out on purpose: `Datastore.Allocate` (create/remove/edit storage),
+`Sys.Modify` and `Sys.PowerMgmt` (node settings, reboots),
+`Permissions.Modify`, `User.Modify`. `Datastore.AllocateSpace` only lets the
+token create volumes for *new* guests on an existing storage. It cannot
+change the storage or the pool.
+
+Bind mounts of host datasets into containers can only be set by `root@pam`,
+so the token can never add or change them. Set them in the UI or with
+`pct set`.
+
+## Before any apply that changes real guests
+
+1. **Back up and snapshot:**
+   ```sh
+   PVE_SSH=root@pve.lan scripts/pre-apply.sh
+   ```
+   This refuses to continue unless every guest has a vzdump/PBS backup newer
+   than 48 hours (`MAX_BACKUP_AGE_HOURS` to change). Then it runs
+   `zfs snapshot -r <pool>@pre-tofu-<timestamp>` for every pool.
+2. **Plan and check:**
+   ```sh
+   scripts/check-plan.sh
+   ```
+   It refuses any delete, replace, storage change, or disk/mount point change.
+3. **Apply exactly the checked plan:**
+   ```sh
+   cd tofu && tofu apply safe.tfplan
+   ```
+   Never run a bare `tofu apply`. It makes a new plan that hasn't been checked.
+
+## If something goes wrong
+
+```sh
+# See the snapshots
+zfs list -t snapshot -o name,creation | grep pre-tofu
+
+# Roll a single dataset back (destroys changes made after the snapshot)
+zfs rollback <pool>/<dataset>@pre-tofu-<timestamp>
+
+# Or restore a guest from its backup in the UI: guest → Backup → Restore
+```
+
+Snapshots hold on to deleted blocks, so remove old ones once you're happy:
+
+```sh
+zfs destroy -r <pool>@pre-tofu-<timestamp>
+```

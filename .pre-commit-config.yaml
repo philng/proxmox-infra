@@ -1,0 +1,56 @@
+# Install once:  pip install pre-commit && pre-commit install
+# Run by hand:   pre-commit run --all-files
+# Needs `tofu` and `jq` on PATH. Nothing here talks to Proxmox.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: detect-private-key
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
+  - repo: https://github.com/ansible/ansible-lint
+    rev: v26.11.1
+    hooks:
+      - id: ansible-lint
+        language_version: python3
+        files: ^ansible/
+        args: [ansible/playbooks]
+        pass_filenames: false
+
+  - repo: local
+    hooks:
+      - id: no-secrets-or-state
+        name: block secrets and tofu state from being committed
+        language: fail
+        entry: "never commit .env, state or secret tfvars files"
+        files: '(^|/)(\.env|[^/]*\.tfstate(\.[^/]*)?|secrets\.auto\.tfvars|[^/]*\.secret)$'
+
+      - id: tofu-fmt
+        name: tofu fmt
+        language: system
+        entry: tofu fmt -check -recursive -diff tofu
+        files: ^tofu/
+        pass_filenames: false
+
+      - id: tofu-validate
+        name: tofu validate
+        language: system
+        entry: scripts/tofu-validate.sh
+        files: ^tofu/
+        pass_filenames: false
+
+      - id: storage-guards
+        name: ZFS/storage guardrails
+        language: system
+        entry: scripts/check-guards.sh
+        files: ^(tofu|ansible)/
+        pass_filenames: false

@@ -1,0 +1,45 @@
+# Guard template for every guest. Not loaded by tofu (wrong extension).
+#
+# After `tofu plan -generate-config-out=guests.tf`, paste the matching
+# lifecycle block into EVERY generated resource in guests.tf before you apply.
+# scripts/check-guards.sh fails CI if a guest is missing prevent_destroy.
+#
+# Why:
+# - prevent_destroy: tofu refuses any plan that would delete or replace the
+#   guest. Deleting a container also deletes its mount point volumes on ZFS.
+# - ignore_changes: tofu never resizes, moves, detaches or recreates a disk or
+#   mount point, even if the code and the live guest drift apart.
+#   Change disks in the Proxmox UI, not here.
+
+# --- LXC containers (fileserver, adguard) ---------------------------------
+resource "proxmox_virtual_environment_container" "example" {
+  node_name = var.node_name
+  vm_id     = 100
+
+  # ...generated config...
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes = [
+      disk,        # root filesystem volume
+      mount_point, # extra volumes and bind mounts of ZFS datasets
+    ]
+  }
+}
+
+# --- Full VMs (fedora) -----------------------------------------------------
+resource "proxmox_virtual_environment_vm" "example" {
+  node_name = var.node_name
+  vm_id     = 102
+
+  # ...generated config...
+
+  lifecycle {
+    prevent_destroy = true
+    ignore_changes = [
+      disk,
+      efi_disk,
+      tpm_state,
+    ]
+  }
+}

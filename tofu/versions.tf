@@ -4,9 +4,11 @@ terraform {
   required_providers {
     proxmox = {
       source = "bpg/proxmox"
-      # Pre-1.0 provider: minor releases can break things. The lock file
+      # Pre-1.0 provider: minor releases can break things, so allow patch
+      # releases only (~> 0.107.0 means >= 0.107.0, < 0.108.0). Bump on
+      # purpose and re-run the plan check. The lock file
       # (.terraform.lock.hcl, commit it) pins the exact version you tested.
-      version = ">= 0.107.0"
+      version = "~> 0.107.0"
     }
   }
 

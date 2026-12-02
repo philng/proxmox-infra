@@ -4,6 +4,7 @@
 *.tfstate.*
 crash.log
 *.tfplan
+*.tfplan.tmp
 override.tf
 override.tf.json
 *_override.tf
