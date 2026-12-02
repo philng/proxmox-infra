@@ -1,0 +1,11 @@
+# Home Assistant OS image. Single source of truth: tofu/haos.tf reads this
+# file too, so the VM always points at the image Ansible put on the node.
+#
+# Only used for the FIRST boot. After that, HAOS updates itself from inside
+# Home Assistant, so there's no need to bump this for an existing VM.
+haos_version: "16.3"
+
+# Proxmox "iso" storage the image is placed in. It must be a directory
+# storage (the default `local` is /var/lib/vz). Not a ZFS storage.
+haos_image_storage: local
+haos_image_dir: /var/lib/vz/template/iso

@@ -1,0 +1,44 @@
+# Puts the Home Assistant OS disk image on the node so tofu can import it.
+#
+# The image ships as .qcow2.xz, and Proxmox can't decompress xz itself, so
+# this fetches it, unpacks it and saves it as a .img in the `local` ISO
+# directory (plain files under /var/lib/vz, not ZFS). tofu/haos.tf then
+# imports it into a new disk on the VM storage.
+#
+# Run before the first `tofu apply` that creates the HAOS VM:
+#   ansible-playbook playbooks/haos-image.yml
+- name: Home Assistant OS image
+  hosts: proxmox
+  become: true
+  vars:
+    haos_url: "https://github.com/home-assistant/operating-system/releases/download/{{ haos_version }}/haos_ova-{{ haos_version }}.qcow2.xz"
+    haos_xz: "/var/tmp/haos_ova-{{ haos_version }}.qcow2.xz"
+    haos_img: "{{ haos_image_dir }}/haos_ova-{{ haos_version }}.img"
+  tasks:
+    - name: Check whether the image is already unpacked
+      ansible.builtin.stat:
+        path: "{{ haos_img }}"
+      register: haos_img_stat
+
+    - name: Fetch and unpack the image
+      when: not haos_img_stat.stat.exists
+      block:
+        - name: Download the compressed image
+          ansible.builtin.get_url:
+            url: "{{ haos_url }}"
+            dest: "{{ haos_xz }}"
+            mode: "0644"
+            timeout: 120
+
+        # Unpack to a temp name first so a half-written file never looks done.
+        - name: Decompress into the ISO directory
+          ansible.builtin.shell:
+            cmd: set -o pipefail; xz -dc '{{ haos_xz }}' > '{{ haos_img }}.part' && mv '{{ haos_img }}.part' '{{ haos_img }}'
+            executable: /bin/bash
+            creates: "{{ haos_img }}"
+
+      always:
+        - name: Remove the compressed download
+          ansible.builtin.file:
+            path: "{{ haos_xz }}"
+            state: absent
