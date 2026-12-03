@@ -1,0 +1,53 @@
+# Bring files/apps/<host>/smb.conf in the repo in line with the repo's
+# Samba rules: LAN-only, no printer shares, no [homes]. Runs on this
+# computer and only edits the repo file, so it also runs under --check and
+# the change shows up in `git diff`. Used by app-config-pull.yml after a
+# pull and by app-config.yml before a push. Safe to re-run.
+
+# File sharing is LAN-only (host_vars/fileserver/network.yml). If the live
+# config has no restriction yet, add one so the repo copy is LAN-only and
+# app-config.yml accepts it. Shows up in `git diff` for you to review.
+- name: Limit Samba to the LAN in the repo copy
+  ansible.builtin.lineinfile:
+    path: "{{ app_dir }}/smb.conf"
+    insertafter: '^\[global\]'
+    firstmatch: true
+    line: "\thosts allow = {{ (fileserver_allowed_clients + ['127.0.0.1']) | join(' ') }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  check_mode: false # edits the repo copy only; review with git diff
+  when: >-
+    lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
+    is not search('^[ \t]*(hosts allow|allow hosts)[ \t]*=', multiline=True, ignorecase=True)
+
+# No printer sharing: Debian's default smb.conf shares every printer
+# ([printers], [print$]) and runs the print spooler service. Drop both
+# sections and switch printing off in [global]. app-config.yml refuses
+# an smb.conf that still shares printers.
+#
+# [homes] goes too: Samba's default that shares every user's home folder
+# under their own name. Shares in this repo are listed one by one.
+- name: Drop the printer and home-folder shares from the repo copy
+  ansible.builtin.replace:
+    path: "{{ app_dir }}/smb.conf"
+    regexp: '(?s)^\[(printers|print\$|homes)\][^\n]*\n.*?(?=^[ \t]*\[|\Z)'
+    replace: ""
+  delegate_to: localhost
+  become: false
+  check_mode: false # edits the repo copy only; review with git diff
+
+- name: Switch printing off in [global] in the repo copy
+  ansible.builtin.lineinfile:
+    path: "{{ app_dir }}/smb.conf"
+    regexp: '^[ \t]*{{ item.key }}[ \t]*='
+    insertafter: '^\[global\]'
+    firstmatch: true
+    line: "\t{{ item.key }} = {{ item.value }}"
+    mode: "0644"
+  loop: "{{ samba_no_printing | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} = {{ item.value }}"
+  delegate_to: localhost
+  become: false
+  check_mode: false # edits the repo copy only; review with git diff

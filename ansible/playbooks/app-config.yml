@@ -32,6 +32,10 @@
       ansible.builtin.command: exportfs -ra
       changed_when: true
   tasks:
+    - name: Apply the repo's Samba rules to the repo copy
+      ansible.builtin.import_tasks: ../tasks/smb-normalize.yml
+      when: (app_dir ~ '/smb.conf') is file
+
     - name: Refuse an smb.conf that still reads the registry
       ansible.builtin.assert:
         that: >-

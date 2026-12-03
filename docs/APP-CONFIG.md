@@ -70,7 +70,9 @@ blocks SMB and NFS too (docs/NETWORK.md).
 
 Debian's default `smb.conf` shares every printer (`[printers]`, `[print$]`)
 and runs Samba's print spooler. The fileserver has no printers, so the pull
-removes both sections and puts these in `[global]`:
+removes both sections and puts these in `[global]` (the push does the same to
+the repo copy first, so an older copy is fixed without a re-pull; review it
+with `git diff`):
 
 ```
 load printers = no
