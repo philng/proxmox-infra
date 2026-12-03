@@ -14,7 +14,11 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-: "${TF_VAR_state_passphrase:?run: source scripts/load-secrets.sh}"
+# Load the Bitwarden secrets if this shell hasn't yet.
+if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
+  # shellcheck disable=SC1091
+  source "$repo/scripts/load-secrets.sh"
+fi
 # PVE_SSH from the environment, else from .env (scripts/setup-bitwarden.sh).
 if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
   PVE_SSH=$(sed -n 's/^PVE_SSH="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$repo/.env")

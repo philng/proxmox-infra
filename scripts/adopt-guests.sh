@@ -38,7 +38,11 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 for cmd in tofu jq curl bws; do
   command -v "$cmd" >/dev/null || die "$cmd is required"
 done
-: "${TF_VAR_state_passphrase:?run: source scripts/load-secrets.sh}"
+# Load the Bitwarden secrets if this shell hasn't yet.
+if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
+  # shellcheck disable=SC1091
+  source "$repo/scripts/load-secrets.sh"
+fi
 : "${PROXMOX_VE_ENDPOINT:?set PROXMOX_VE_ENDPOINT in .env}"
 
 # --- 1. Look up the guests -------------------------------------------------

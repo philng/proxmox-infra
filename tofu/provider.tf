@@ -1,7 +1,7 @@
 # Bitwarden Secrets Manager is the only secrets store.
 # access_token and organization_id come from BW_ACCESS_TOKEN and
-# BW_ORGANIZATION_ID (see ../.env.example). EU accounts also set
-# BW_API_URL / BW_IDENTITY_URL.
+# BW_ORGANIZATION_ID, and the endpoints from BW_API_URL / BW_IDENTITY_API_URL,
+# which scripts/load-secrets.sh sets (US cloud unless .env says EU).
 provider "bitwarden-secrets" {}
 
 # Endpoint comes from PROXMOX_VE_ENDPOINT. The API token is read from

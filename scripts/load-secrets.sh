@@ -32,6 +32,17 @@ source "$_repo/.env"
 set +a
 export BW_ACCESS_TOKEN="$BWS_ACCESS_TOKEN"
 
+# The tofu provider has no default endpoints. US cloud unless .env says EU
+# (scripts/setup-bitwarden.sh --eu sets BWS_SERVER_URL to bitwarden.eu).
+case "${BWS_SERVER_URL:-}" in
+  *bitwarden.eu*) _bw_domain=bitwarden.eu ;;
+  *) _bw_domain=bitwarden.com ;;
+esac
+export BW_API_URL="${BW_API_URL:-https://api.$_bw_domain}"
+# BW_IDENTITY_URL was the name older versions of this repo used.
+export BW_IDENTITY_API_URL="${BW_IDENTITY_API_URL:-${BW_IDENTITY_URL:-https://identity.$_bw_domain}}"
+unset _bw_domain
+
 if ! command -v bws >/dev/null || ! command -v jq >/dev/null; then
   echo "Install the bws CLI and jq (docs/BITWARDEN.md)." >&2
   return 1 2>/dev/null || exit 1
