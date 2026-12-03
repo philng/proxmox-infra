@@ -8,9 +8,9 @@
 #
 # 1. scripts/check-plan.sh: plans and refuses deletes, replaces, storage and
 #    disk changes. Stops here if there's nothing to do.
-# 2. scripts/pre-apply.sh: only if the plan changes Proxmox guests. Takes a
-#    ZFS snapshot of every pool.
-# 3. Shows the summary and asks before applying exactly that plan.
+# 2. Shows the summary (and, for guests, each setting that changes) and asks.
+# 3. On yes: scripts/pre-apply.sh, only if the plan changes Proxmox guests
+#    (a ZFS snapshot of every pool), then applies exactly that plan.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,19 +43,42 @@ if [[ -z "$changes" && "$imports" == 0 ]]; then
   exit 0
 fi
 
-if grep -qE ' proxmox_virtual_environment_(vm|container)\.' <<<"$changes"; then
-  echo "The plan changes Proxmox guests: taking a ZFS snapshot first."
-  "$repo/scripts/pre-apply.sh"
-fi
-
 echo
 echo "Changes:"
 if [[ -n "$changes" ]]; then
   while IFS= read -r l; do echo "  $l"; done <<<"$changes"
 fi
 ((imports > 0)) && echo "  $imports import(s)"
+
+# For guests, say exactly which settings change (live value -> new value),
+# so a surprise is visible before anything happens.
+guest_diff=$(jq -r '.resource_changes[]?
+  | select(.type | test("^proxmox_virtual_environment_(vm|container)$"))
+  | select(.change.actions | index("update"))
+  | . as $r
+  | (($r.change.before // {}) | keys) + (($r.change.after // {}) | keys)
+    + (($r.change.after_unknown // {}) | keys) | unique[]
+  | select(($r.change.before[.] // null) != ($r.change.after[.] // null)
+           or (($r.change.after_unknown // {})[.] // false) != false)
+  | "  \($r.address).\(.): \($r.change.before[.] // null | tojson | .[0:200]) -> \(
+      if (($r.change.after_unknown // {})[.] // false) != false then "(known after apply)"
+      else ($r.change.after[.] // null | tojson | .[0:200]) end)"' <<<"$json")
+if [[ -n "$guest_diff" ]]; then
+  echo
+  echo "Guest settings that change (live -> new):"
+  echo "$guest_diff"
+fi
+
+guests_change=0
+grep -qE ' proxmox_virtual_environment_(vm|container)\.' <<<"$changes" && guests_change=1
+echo
+((guests_change)) && echo "Answering y first takes a ZFS snapshot of every pool (a rollback point), then applies."
 read -r -p "Apply exactly this plan? [y/N] " ok
 if [[ "$ok" =~ ^[Yy]$ ]]; then
+  if ((guests_change)); then
+    echo "Taking a ZFS snapshot before changing guests."
+    "$repo/scripts/pre-apply.sh"
+  fi
   approved="$changes"
   log=$(mktemp)
   trap 'rm -f "$log"' EXIT
