@@ -196,12 +196,50 @@ if [[ -z "${PVE_SSH:-}" || -n "$node" ]]; then
   [[ "$PVE_SSH" == *tail0000* ]] && PVE_SSH=""
 fi
 
+# --- bws with readable errors ----------------------------------------------
+# Bitwarden answers 404 "Resource not found" when the machine account lacks
+# access, not only when something is missing. $1 explains what to check.
+bw() {
+  local hint=$1 err
+  shift
+  err=$(mktemp)
+  if ! bws "$@" 2>"$err"; then
+    echo "ERROR: bws $1 $2 failed:" >&2
+    while IFS= read -r l; do echo "    $l" >&2; done <"$err"
+    if grep -q '404' "$err"; then
+      echo >&2
+      echo "$hint" >&2
+    fi
+    rm -f -- "$err"
+    exit 1
+  fi
+  rm -f -- "$err"
+}
+# Keys of the secrets in our project. bws answers 404 instead of an empty
+# list when there are no secrets yet, so treat that as empty.
+list_keys() {
+  local out err
+  if out=$(bws secret list --output json 2>/dev/null); then
+    jq -r --arg p "$project_id" '.[] | select(.projectId == $p) | .key' <<<"$out"
+    return 0
+  fi
+  err=$(bws secret list --output json 2>&1 >/dev/null || true)
+  grep -q '404' <<<"$err" && return 0
+  echo "ERROR: bws secret list failed:" >&2
+  echo "$err" >&2
+  exit 1
+}
+access_hint="Bitwarden says 404 when the machine account can't do this. In Secrets Manager:
+  Projects > $project_name > Machine accounts: add your machine account with
+  'Can read, write'. If the project doesn't exist, create it there
+  (Projects > New > $project_name) and add the machine account. Then re-run."
+
 # --- 2. Project and organization ID ----------------------------------------
-project=$(bws project list --output json \
+project=$(bw "$access_hint" project list --output json \
   | jq -c --arg n "$project_name" '[.[] | select(.name == $n)][0] // empty')
 if [[ -z "$project" ]]; then
   step "Creating project $project_name"
-  project=$(bws project create "$project_name" --output json)
+  project=$(bw "$access_hint" project create "$project_name" --output json)
 else
   step "Project $project_name exists"
 fi
@@ -212,10 +250,10 @@ if [[ "$(env_get BW_ORGANIZATION_ID)" != "$org_id" ]]; then
   echo "    Saved the organization ID to .env"
 fi
 
-existing=$(bws secret list "$project_id" --output json | jq -r '.[].key')
+existing=$(list_keys)
 has() { grep -qxF "$1" <<<"$existing"; }
 put() { # key value note
-  bws secret create --note "$3" --output none -- "$1" "$2" "$project_id"
+  bw "$access_hint" secret create --note "$3" --output none -- "$1" "$2" "$project_id" >/dev/null
   echo "    Stored $1"
 }
 
@@ -295,7 +333,7 @@ ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
 # tailscale/auth-key is created by tofu (tofu/tailscale.tf).
 
 # --- Summary ---------------------------------------------------------------
-existing=$(bws secret list "$project_id" --output json | jq -r '.[].key')
+existing=$(list_keys)
 missing=()
 for k in tofu/state-passphrase proxmox/api-token tailscale/oauth-client-id tailscale/oauth-client-secret; do
   has "$k" || missing+=("$k")

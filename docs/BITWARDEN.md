@@ -49,6 +49,11 @@ client, and fills in your tailnet name. Enter skips any secret. Re-run the
 script to add skipped ones: it never overwrites an existing secret.
 `--node <address>` switches the node address later, e.g. to Tailscale.
 
+**If it stops with `404 Resource not found`:** Bitwarden returns that when
+the machine account lacks access. In Secrets Manager open *Projects →
+proxmox-infra → Machine accounts* and give your machine account **Can read,
+write** (create the project there first if it doesn't exist), then re-run.
+
 **Back up `tofu/state-passphrase`** somewhere outside Bitwarden too: if you
 lose it, the state is unreadable.
 
