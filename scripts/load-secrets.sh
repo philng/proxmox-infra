@@ -31,6 +31,9 @@ set -a
 source "$_repo/.env"
 set +a
 export BW_ACCESS_TOKEN="$BWS_ACCESS_TOKEN"
+# macOS: keeps Ansible's workers alive when they use the Bitwarden lookup
+# (also set in mise.toml, for shells without the mise hook).
+[[ "$(uname -s)" == Darwin ]] && export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 
 # The tofu provider has no default endpoints. US cloud unless .env says EU
 # (scripts/setup-bitwarden.sh --eu sets BWS_SERVER_URL to bitwarden.eu).
