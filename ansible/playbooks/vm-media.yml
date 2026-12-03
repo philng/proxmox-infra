@@ -9,9 +9,12 @@
 #   - Home Assistant OS: its disk image (playbooks/haos-image.yml).
 #   - Fedora: the network installer, and a kickstart disk labelled OEMDRV,
 #     which Fedora's installer reads on its own (group_vars/all/fedora.yml).
+# Each only when that VM is turned on (TF_VAR_haos_enabled /
+# TF_VAR_fedora_enabled in .env, see group_vars/all/vms.yml).
 
 - name: Home Assistant OS image
   ansible.builtin.import_playbook: haos-image.yml
+  when: haos_vm_enabled | bool
 
 - name: Fedora installer and kickstart disk
   hosts: proxmox
@@ -21,6 +24,10 @@
     fedora_kickstart_path: "{{ fedora_iso_dir }}/{{ fedora_kickstart_image }}"
     fedora_kickstart_dir: /var/lib/proxmox-infra/fedora-kickstart
   tasks:
+    - name: Skip Fedora when it's turned off
+      ansible.builtin.meta: end_host
+      when: not (fedora_vm_enabled | bool)
+
     - name: Check whether the installer is already there
       ansible.builtin.stat:
         path: "{{ fedora_installer_path }}"
@@ -37,23 +44,35 @@
           when: fedora_installer_release | string == 'latest'
           check_mode: false
 
-        - name: Pick the release
+        # A release's folder can appear before its images do, so "latest"
+        # tries the newest few and takes the first with a network installer.
+        - name: Releases to try
           ansible.builtin.set_fact:
-            fedora_release: >-
-              {{ (fedora_releases.content | regex_findall('href="([0-9]+)/"') | map('int') | max)
-                 if fedora_installer_release | string == 'latest' else fedora_installer_release }}
+            fedora_release_candidates: >-
+              {{ (fedora_releases.content | regex_findall('href="([0-9]+)/"') | map('int') | unique | sort | reverse | list)[:4]
+                 if fedora_installer_release | string == 'latest' else [fedora_installer_release | int] }}
 
-        - name: List that release's installer images
+        - name: List each release's installer images
           ansible.builtin.uri:
-            url: "{{ fedora_installer_mirror }}/{{ fedora_release }}/Everything/x86_64/iso/"
+            url: "{{ fedora_installer_mirror }}/{{ item }}/Everything/x86_64/iso/"
             return_content: true
-          register: fedora_iso_index
+          register: fedora_iso_indexes
+          failed_when: false
           check_mode: false
+          loop: "{{ fedora_release_candidates }}"
 
-        - name: Find the network installer and its checksum file
+        - name: Pick the newest release with a network installer
           ansible.builtin.set_fact:
-            fedora_iso_name: "{{ fedora_iso_index.content | regex_findall('href=\"(Fedora-Everything-netinst-x86_64-[^\"]+\\.iso)\"') | first | default('') }}"
-            fedora_checksum_name: "{{ fedora_iso_index.content | regex_findall('href=\"(Fedora-Everything-[^\"]*-CHECKSUM)\"') | first | default('') }}"
+            fedora_release: "{{ fedora_found[0].item | default('') }}"
+            fedora_iso_name: "{{ fedora_found[0].content | default('') | regex_findall('(Fedora-Everything-netinst-x86_64-[0-9][^\"<>/ ]*?\\.iso)') | first | default('') }}"
+            fedora_checksum_name: "{{ fedora_found[0].content | default('') | regex_findall('(Fedora-Everything-[0-9][^\"<>/ ]*?-CHECKSUM)') | first | default('') }}"
+          vars:
+            fedora_found: >-
+              {{ fedora_iso_indexes.results
+                 | selectattr('content', 'defined')
+                 | selectattr('content', 'search', 'Fedora-Everything-netinst-x86_64-[0-9][^"<>/ ]*?\.iso')
+                 | selectattr('content', 'search', 'Fedora-Everything-[0-9][^"<>/ ]*?-CHECKSUM')
+                 | list }}
 
         - name: Both must be listed
           ansible.builtin.assert:
@@ -61,7 +80,7 @@
               - fedora_iso_name | length > 0
               - fedora_checksum_name | length > 0
             fail_msg: >-
-              No network installer listed for Fedora {{ fedora_release }} at
+              No network installer found for Fedora {{ fedora_release_candidates | join(', ') }} at
               {{ fedora_installer_mirror }}. Set fedora_installer_release in
               inventory/group_vars/all/fedora.yml to a release that has one.
             quiet: true

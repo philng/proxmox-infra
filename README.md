@@ -175,7 +175,7 @@ later with `scripts/env-set.sh`). Then:
 
 ```sh
 scripts/token-role.sh guests                              # the read-only token can't create VMs
-cd ansible && VIA_LAN=1 ansible-playbook playbooks/vm-media.yml   # install media -> local:iso
+cd ansible && VIA_LAN=1 ansible-playbook playbooks/vm-media.yml   # media for the VMs you turned on
 cd .. && scripts/apply.sh                                 # creates the VMs
 cd ansible && VIA_LAN=1 ansible-playbook playbooks/fedora.yml     # finishes Fedora
 ```
