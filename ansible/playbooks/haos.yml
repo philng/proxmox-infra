@@ -1,0 +1,104 @@
+# Home Assistant: onboarding and accounts, from the repo instead of its web UI.
+#
+#   source scripts/load-secrets.sh      # BWS_ACCESS_TOKEN for the Bitwarden lookups
+#   ansible-playbook playbooks/haos.yml --check   # what it would do
+#   ansible-playbook playbooks/haos.yml
+#
+# Runs on the Proxmox node, which is on the LAN and finds the VM's address
+# through the QEMU guest agent. Through Home Assistant's own API it:
+#   - finishes onboarding: the owner account (haos/owner-password), location,
+#     units, time zone, analytics off. Steps already done (by hand, or by
+#     restoring a backup) are skipped.
+#   - creates, updates and deletes the extra accounts in haos_users /
+#     haos_users_absent, with their passwords from Bitwarden.
+# Settings: ansible/inventory/group_vars/proxmox/haos.yml. Re-running changes
+# nothing when nothing changed. Nothing here touches ZFS or the VM's disks.
+#
+# Owner made by hand with another name or password? Save a long-lived access
+# token as haos/api-token with scripts/setup-bitwarden.sh (docs/HAOS.md).
+# -e haos_set_passwords=true also resets the accounts' passwords (the owner's
+# included) to the ones in Bitwarden.
+
+- name: Home Assistant onboarding and accounts
+  hosts: proxmox
+  gather_facts: false
+  vars:
+    haos_vm_id: 110 # tofu/haos.tf
+    haos_url: "" # e.g. http://192.168.1.30:8123 to skip the guest agent lookup
+    haos_set_passwords: false
+    haos_ids: "{{ (bitwarden_ids | default({})).haos | default({}) }}"
+  tasks:
+    - name: Stop when the Home Assistant VM is turned off
+      when: not (haos_vm_enabled | bool)
+      block:
+        - name: Say why
+          ansible.builtin.debug:
+            msg: Home Assistant VM is off (TF_VAR_haos_enabled). Nothing to do.
+        - name: End here
+          ansible.builtin.meta: end_host
+
+    - name: Check tofu has written the Bitwarden IDs
+      ansible.builtin.assert:
+        that: haos_ids.owner_password | default('') | length > 0
+        fail_msg: >-
+          bitwarden_ids.yml has no Home Assistant entry yet. Run scripts/apply.sh
+          first (it writes ansible/inventory/group_vars/all/bitwarden_ids.yml).
+        quiet: true
+
+    - name: Read the extra accounts' passwords from Bitwarden
+      ansible.builtin.set_fact:
+        haos_user_passwords: >-
+          {{ haos_user_passwords | default({})
+             | combine({item.key: lookup('bitwarden.secrets.lookup', item.value.password)}) }}
+      loop: "{{ (haos_ids.users | default({})) | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      no_log: true
+
+    # JSON goes in base64 so Ansible can't turn it back into a dict on the way.
+    - name: Onboard Home Assistant and sync its accounts
+      ansible.builtin.script:
+        cmd: files/haos-setup.py
+        executable: python3
+      check_mode: false # the script has its own dry run (settings.check)
+      register: haos_result
+      changed_when: (haos_result.stdout_lines | last | default('{}') | from_json).changed | default(false)
+      failed_when: false # reported below without the secrets
+      no_log: true # its environment holds passwords
+      environment:
+        HAOS_SETTINGS_B64: >-
+          {{ {
+            'vmid': haos_vm_id,
+            'url': haos_url,
+            'check': ansible_check_mode,
+            'set_passwords': haos_set_passwords | bool,
+            'owner': {'username': haos_owner_username, 'name': haos_owner_name},
+            'core': haos_core_config,
+            'users': haos_users,
+            'users_absent': haos_users_absent,
+          } | to_json | b64encode }}
+        HAOS_USER_PASSWORDS_B64: "{{ haos_user_passwords | default({}) | to_json | b64encode }}"
+        HAOS_OWNER_PASSWORD: "{{ lookup('bitwarden.secrets.lookup', haos_ids.owner_password) }}"
+        HAOS_API_TOKEN: >-
+          {{ lookup('bitwarden.secrets.lookup', haos_ids.api_token) if haos_ids.api_token | default(none) else '' }}
+        HAOS_HOME_LOCATION: >-
+          {{ lookup('bitwarden.secrets.lookup', haos_ids.home_location) if haos_ids.home_location | default(none) else '' }}
+
+    - name: Read the result
+      ansible.builtin.set_fact:
+        haos_report: >-
+          {{ (haos_result.stdout_lines | last | from_json)
+             if (haos_result.stdout_lines | default([]) | length > 0
+                 and (haos_result.stdout_lines | last).startswith('{'))
+             else {'failed': true, 'actions': [],
+                   'msg': 'haos-setup.py crashed (exit ' ~ (haos_result.rc | default('?')) ~ '): '
+                          ~ (haos_result.stderr_lines | default(['no output']) | last | default('no output'))} }}
+
+    - name: What changed
+      ansible.builtin.debug:
+        msg: "{{ haos_report.actions if haos_report.actions else 'Nothing to change.' }} ({{ haos_report.url | default('') }})"
+
+    - name: Stop on errors
+      ansible.builtin.fail:
+        msg: "{{ haos_report.msg }}"
+      when: haos_report.failed | default(false)

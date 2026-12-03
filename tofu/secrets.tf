@@ -7,11 +7,12 @@
 #   tailscale/oauth-client-id, tailscale/oauth-client-secret
 #                            manage the tailnet policy (tailscale.tf)
 #   haos/backup-encryption-key  Home Assistant's backup key (docs/HAOS.md)
+#   haos/home-location, haos/api-token  optional, for playbooks/haos.yml
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key
 #   pve/root-password, haos/owner-password, adguard/admin-password,
-#   samba/<name>/password
+#   samba/<name>/password, haos/user/<name>/password
 # Created by tofu (tailscale.tf):
 #   tailscale/auth-key       joins machines to the tailnet (Ansible)
 

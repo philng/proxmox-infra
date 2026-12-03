@@ -9,3 +9,37 @@ haos_version: "16.3"
 # storage (the default `local` is /var/lib/vz). Not a ZFS storage.
 haos_image_storage: local
 haos_image_dir: /var/lib/vz/template/iso
+
+# --- Home Assistant itself (playbooks/haos.yml) -----------------------------
+# Onboarding and accounts, set through Home Assistant's API instead of its
+# web UI. Re-running changes only what differs from here.
+
+# The owner account onboarding creates. Its password is haos/owner-password
+# in Bitwarden (made by tofu/credentials.tf).
+haos_owner_username: "{{ admin_user }}"
+haos_owner_name: "{{ admin_user }}"
+
+# Location and units. The map position isn't kept in the repo: on the first
+# run Home Assistant guesses it from your public IP, and you can pin it by
+# saving "lat,long" (or "lat,long,elevation") as haos/home-location through
+# scripts/setup-bitwarden.sh. Analytics are always turned off.
+haos_core_config:
+  language: en
+  country: US
+  currency: USD
+  time_zone: America/Los_Angeles
+  unit_system: us_customary # or metric
+
+# Extra Home Assistant accounts. Plain names only (tofu reads this list and
+# makes each one a password, haos/user/<username>/password in Bitwarden).
+# The password is only set when the account is created, unless you run the
+# playbook with -e haos_set_passwords=true. Rotate one with
+# credential_rotation = { "haos-<username>" = 1 } in tofu.
+#   - username: guest
+#     name: Guest
+#     admin: false      # true: administrator
+#     local_only: true  # can only log in from the home network
+haos_users: []
+
+# Accounts to delete. Their Bitwarden password goes once they're off haos_users.
+haos_users_absent: []
