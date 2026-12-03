@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Sets up the Bitwarden side of this repo. Safe to re-run: it only adds
+# what's missing and never overwrites an existing secret.
+#
+#   scripts/setup-bitwarden.sh          # US cloud (bitwarden.com)
+#   scripts/setup-bitwarden.sh --eu     # EU cloud (bitwarden.eu)
+#
+# Only these steps need the Bitwarden web app, once (docs/BITWARDEN.md):
+#   1. an organization with Secrets Manager turned on (the free plan is fine)
+#   2. a machine account with an access token
+# This script does everything else:
+#   - asks for the access token and the Proxmox URL, saves them to .env (600)
+#   - creates the "proxmox-infra" project (the machine account gets access
+#     to projects it creates) and saves the organization ID to .env
+#   - generates tofu/state-passphrase
+#   - stores proxmox/api-token: creates the read-only Proxmox token over SSH
+#     if PVE_SSH is set (e.g. PVE_SSH=root@pve), otherwise asks you to paste it
+#   - asks for the Tailscale secrets (Enter skips one; re-run to add it later)
+set -euo pipefail
+
+eu=0
+for arg in "$@"; do
+  case $arg in
+    --eu) eu=1 ;;
+    -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+env_file="$repo/.env"
+project_name="proxmox-infra"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+step() { printf '\n==> %s\n' "$*"; }
+for cmd in bws jq python3; do
+  command -v "$cmd" >/dev/null || die "$cmd not found. Run scripts/bootstrap.sh first."
+done
+
+# --- .env helpers ----------------------------------------------------------
+[[ -f "$env_file" ]] || cp .env.example "$env_file"
+chmod 600 "$env_file"
+
+env_get() { # value of KEY in .env, empty if unset or still the example value
+  python3 -I - "$env_file" "$1" <<'PY'
+import re, sys
+path, key = sys.argv[1], sys.argv[2]
+for line in open(path):
+    m = re.match(r'\s*' + re.escape(key) + r'="?([^"\n]*)"?\s*$', line)
+    if m:
+        v = m.group(1)
+        print("" if re.fullmatch(r"[0x.:=-]*|0\.0{8}-.*", v) else v)
+        break
+PY
+}
+
+env_set() { # set KEY=VALUE in .env, replacing an existing (or commented) line
+  ENV_VALUE="$2" python3 -I - "$env_file" "$1" <<'PY'
+import os, re, sys
+path, key, value = sys.argv[1], sys.argv[2], os.environ["ENV_VALUE"]
+lines = open(path).read().splitlines()
+new = f'{key}="{value}"'
+pat = re.compile(r'\s*#?\s*' + re.escape(key) + r'=')
+for i, line in enumerate(lines):
+    if pat.match(line):
+        lines[i] = new
+        break
+else:
+    lines.append(new)
+open(path, "w").write("\n".join(lines) + "\n")
+PY
+}
+
+ask_secret() { # prompt without echo; $1 = prompt
+  local v
+  read -r -s -p "$1: " v </dev/tty
+  echo >&2
+  printf '%s' "$v"
+}
+
+# --- 1. Region and access token --------------------------------------------
+if ((eu)); then
+  env_set BW_API_URL "https://api.bitwarden.eu"
+  env_set BW_IDENTITY_URL "https://identity.bitwarden.eu"
+  env_set BWS_SERVER_URL "https://vault.bitwarden.eu"
+fi
+server_url=$(env_get BWS_SERVER_URL)
+[[ -n "$server_url" ]] && export BWS_SERVER_URL="$server_url"
+
+token=$(env_get BWS_ACCESS_TOKEN)
+if [[ -z "$token" ]]; then
+  step "Machine account access token"
+  echo "Secrets Manager > Machine accounts > proxmox-infra > Access tokens > Create."
+  token=$(ask_secret "Paste the access token")
+  [[ -n "$token" ]] || die "no token given"
+  env_set BWS_ACCESS_TOKEN "$token"
+fi
+export BWS_ACCESS_TOKEN="$token"
+
+bws project list --output json >/dev/null 2>&1 \
+  || die "Bitwarden rejected the access token (wrong token, or EU account without --eu)"
+step "Access token works"
+
+# --- Proxmox endpoint (not secret) ----------------------------------------
+endpoint=$(env_get PROXMOX_VE_ENDPOINT)
+if [[ -z "$endpoint" || "$endpoint" == *tail0000* ]]; then
+  step "Proxmox address"
+  read -r -p "Proxmox API URL, e.g. https://pve.<tailnet>.ts.net:8006/ : " endpoint </dev/tty
+  [[ "$endpoint" == https://* ]] || die "expected an https:// URL"
+  env_set PROXMOX_VE_ENDPOINT "$endpoint"
+fi
+
+# --- 2. Project and organization ID ----------------------------------------
+project=$(bws project list --output json \
+  | jq -c --arg n "$project_name" '[.[] | select(.name == $n)][0] // empty')
+if [[ -z "$project" ]]; then
+  step "Creating project $project_name"
+  project=$(bws project create "$project_name" --output json)
+else
+  step "Project $project_name exists"
+fi
+project_id=$(jq -r '.id' <<<"$project")
+org_id=$(jq -r '.organizationId' <<<"$project")
+if [[ "$(env_get BW_ORGANIZATION_ID)" != "$org_id" ]]; then
+  env_set BW_ORGANIZATION_ID "$org_id"
+  echo "    Saved the organization ID to .env"
+fi
+
+existing=$(bws secret list "$project_id" --output json | jq -r '.[].key')
+has() { grep -qxF "$1" <<<"$existing"; }
+put() { # key value note
+  bws secret create --note "$3" --output none -- "$1" "$2" "$project_id"
+  echo "    Stored $1"
+}
+
+# --- 3. State passphrase ---------------------------------------------------
+if has tofu/state-passphrase; then
+  step "tofu/state-passphrase exists"
+else
+  step "Generating tofu/state-passphrase"
+  put tofu/state-passphrase "$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(48))')" \
+    "Encrypts OpenTofu state and plans. Losing it makes the state unreadable."
+fi
+
+# --- 4. Proxmox API token (read-only) --------------------------------------
+if has proxmox/api-token; then
+  step "proxmox/api-token exists"
+else
+  step "Proxmox API token (read-only, PVEAuditor)"
+  pve_token=""
+  if [[ -n "${PVE_SSH:-}" ]]; then
+    echo "    Creating tofu@pve!automation on $PVE_SSH"
+    # Idempotent user/ACL; the token itself can only be created once.
+    pve_token=$(ssh -o BatchMode=yes "$PVE_SSH" bash -s <<'REMOTE'
+set -e
+pveum user list --output-format json | grep -q '"userid":"tofu@pve"' \
+  || pveum user add tofu@pve --comment "OpenTofu (proxmox-infra)" >/dev/null
+if pveum user token list tofu@pve --output-format json | grep -q '"tokenid":"automation"'; then
+  echo "EXISTS"; exit 0
+fi
+value=$(pveum user token add tofu@pve automation --privsep 1 --output-format json \
+  | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
+pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
+echo "tofu@pve!automation=$value"
+REMOTE
+    )
+    if [[ "$pve_token" == EXISTS ]]; then
+      echo "    The token already exists on the node, and Proxmox only shows its value once."
+      echo "    Paste it below, or delete it on the node (pveum user token remove tofu@pve automation) and re-run."
+      pve_token=""
+    fi
+  else
+    echo "    Set PVE_SSH=root@<node> to create it automatically, or create it on the node:"
+    echo "      pveum user add tofu@pve"
+    echo "      pveum user token add tofu@pve automation --privsep 1"
+    echo "      pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor"
+  fi
+  if [[ -z "$pve_token" ]]; then
+    pve_token=$(ask_secret "Paste it as tofu@pve!automation=<uuid> (Enter to skip)")
+  fi
+  if [[ -n "$pve_token" ]]; then
+    [[ "$pve_token" == *'!'*=* ]] || die "expected user@realm!tokenid=uuid"
+    put proxmox/api-token "$pve_token" "Proxmox API token for OpenTofu (bpg provider)."
+  else
+    echo "    Skipped. Re-run this script to add it."
+  fi
+fi
+unset pve_token
+
+# --- 5. Tailscale ----------------------------------------------------------
+ts() { # key prompt note
+  if has "$1"; then
+    step "$1 exists"
+    return
+  fi
+  step "$1"
+  local v
+  v=$(ask_secret "$2 (Enter to skip)")
+  if [[ -n "$v" ]]; then put "$1" "$v" "$3"; else echo "    Skipped. Re-run this script to add it."; fi
+}
+ts tailscale/oauth-client-id "Tailscale OAuth client ID (docs/NETWORK.md)" \
+  "Tailscale OAuth client (policy_file scope) for tofu/tailscale.tf."
+ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
+  "Tailscale OAuth client (policy_file scope) for tofu/tailscale.tf."
+ts tailscale/auth-key "Tailscale auth key (docs/TAILSCALE.md)" \
+  "Joins machines to the tailnet (ansible/playbooks/tailscale.yml)."
+
+# --- Summary ---------------------------------------------------------------
+existing=$(bws secret list "$project_id" --output json | jq -r '.[].key')
+missing=()
+for k in tofu/state-passphrase proxmox/api-token tailscale/oauth-client-id tailscale/oauth-client-secret; do
+  has "$k" || missing+=("$k")
+done
+echo
+if ((${#missing[@]})); then
+  echo "Still missing (tofu needs these): ${missing[*]}. Re-run this script to add them."
+else
+  echo "Bitwarden is ready. Next: source scripts/load-secrets.sh"
+fi
+unset token BWS_ACCESS_TOKEN

@@ -3,6 +3,8 @@
 #
 #   scripts/bootstrap.sh                  # everything
 #   scripts/bootstrap.sh --no-shell-hook  # don't touch your shell rc file
+#   scripts/bootstrap.sh --no-bitwarden   # skip the Bitwarden step
+#   scripts/bootstrap.sh --eu             # Bitwarden EU cloud
 #
 # 1. Installs mise if it's missing (Homebrew on macOS if you have it,
 #    otherwise the official installer into ~/.local/bin). Nothing else is
@@ -12,14 +14,19 @@
 #    .ansible/ in this repo, and the git pre-commit hooks.
 # 3. Adds the mise shell hook to your rc file once, so the tools are on PATH
 #    whenever you're inside this repo (and only then).
-# 4. Creates .env from .env.example if there isn't one yet.
+# 4. Runs scripts/setup-bitwarden.sh (interactive terminals only): .env,
+#    the Bitwarden project and the secrets this repo needs.
 set -euo pipefail
 
 shell_hook=1
+bitwarden=1
+bw_args=()
 for arg in "$@"; do
   case $arg in
     --no-shell-hook) shell_hook=0 ;;
-    -h | --help) sed -n '2,15p' "$0"; exit 0 ;;
+    --no-bitwarden) bitwarden=0 ;;
+    --eu) bw_args+=(--eu) ;;
+    -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -72,11 +79,14 @@ if ((shell_hook)); then
   fi
 fi
 
-# --- 4. .env ---------------------------------------------------------------
-if [[ ! -f .env ]]; then
+# --- 4. Bitwarden -----------------------------------------------------------
+if ((bitwarden)) && [[ -t 0 ]]; then
+  step "Bitwarden"
+  mise exec -- "$repo/scripts/setup-bitwarden.sh" ${bw_args[@]+"${bw_args[@]}"}
+elif [[ ! -f .env ]]; then
   cp .env.example .env
   chmod 600 .env
-  step "Created .env from .env.example. Fill in the Bitwarden token (docs/BITWARDEN.md)."
+  step "Created .env. Run scripts/setup-bitwarden.sh to fill it in (docs/BITWARDEN.md)."
 fi
 
 # --- Done ------------------------------------------------------------------
