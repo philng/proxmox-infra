@@ -1,0 +1,64 @@
+# Puts the Debian template for the containers on the node, so tofu can
+# create fileserver and adguard on a fresh install (tofu/guests.tf).
+#
+# Proxmox only keeps recent template builds in its index, so this downloads
+# the newest build of lxc_template_os and hard-links it to lxc_template_name,
+# the stable name tofu uses (group_vars/proxmox/lxc.yml). Once that file is
+# there, nothing happens. It goes in the `local` directory storage
+# (/var/lib/vz), never on a data pool.
+#
+# Run before the scripts/apply.sh that creates the containers:
+#   VIA_LAN=1 ansible-playbook playbooks/lxc-template.yml
+- name: Container template
+  hosts: proxmox
+  # Ansible logs in as root here, and Proxmox has no sudo, so no become.
+  vars:
+    lxc_template_path: "{{ lxc_template_dir }}/{{ lxc_template_name }}"
+  tasks:
+    - name: Check whether the template is already there
+      ansible.builtin.stat:
+        path: "{{ lxc_template_path }}"
+      register: lxc_template_stat
+
+    - name: Fetch the newest build
+      when: not lxc_template_stat.stat.exists
+      block:
+        - name: Refresh the template index
+          ansible.builtin.command: pveam update
+          changed_when: false
+          check_mode: false
+
+        - name: Pick the newest build of the template
+          ansible.builtin.shell:
+            cmd: >-
+              set -o pipefail;
+              pveam available --section system | awk '{print $2}'
+              | { grep -F -- {{ (lxc_template_os ~ '_') | quote }} || true; } | sort -V | tail -n 1
+            executable: /bin/bash
+          register: lxc_available
+          changed_when: false
+          check_mode: false
+
+        - name: Remember it
+          ansible.builtin.set_fact:
+            lxc_template_build: "{{ lxc_available.stdout | trim }}"
+
+        - name: A build must be available
+          ansible.builtin.assert:
+            that: lxc_template_build | length > 0
+            fail_msg: >-
+              pveam lists no {{ lxc_template_os }} template. Set lxc_template_os in
+              inventory/group_vars/proxmox/lxc.yml to one that `pveam available --section system` shows.
+            quiet: true
+
+        - name: Download {{ lxc_template_build }}
+          ansible.builtin.command:
+            cmd: pveam download {{ lxc_template_storage | quote }} {{ lxc_template_build | quote }}
+            creates: "{{ lxc_template_dir }}/{{ lxc_template_build }}"
+
+        - name: Link it under the name tofu uses
+          ansible.builtin.file:
+            src: "{{ lxc_template_dir }}/{{ lxc_template_build }}"
+            dest: "{{ lxc_template_path }}"
+            state: hard
+            mode: "0644"

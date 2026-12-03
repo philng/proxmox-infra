@@ -1,0 +1,23 @@
+# Host folders bind-mounted into the fileserver (the shares in smb.conf live
+# under these paths). playbooks/lxc-guests.yml adds them with `pct set` on
+# the node, because only root@pam can set bind mounts; the tofu API token
+# can't (docs/SAFETY.md).
+#
+# Add-only: a mount whose container path already exists is never changed or
+# removed, so the live fileserver is left exactly as it is. The host folders
+# must already exist (step 2 of "Rebuilding from scratch"): the playbook stops
+# rather than create them.
+lxc_bind_mounts:
+  - host: /ironmountain/other
+    path: /mnt/other
+  - host: /disastersurvival/media
+    path: /mnt/media
+  - host: /disastersurvival/unsorted
+    path: /mnt/unsorted
+
+# Custom UID/GID mapping (lxc.idmap lines). Empty means Proxmox's default for
+# unprivileged containers: container ID N is host ID 100000+N (UID 1000
+# inside is 101000 on the host). If the live
+# fileserver has lxc.idmap lines, lxc-guests.yml writes them into
+# lxc_idmap.yml next to this file for you to commit; only a NEW container
+# gets them applied.

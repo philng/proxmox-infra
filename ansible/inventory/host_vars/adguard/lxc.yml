@@ -1,0 +1,8 @@
+# AdGuard has no bind mounts. playbooks/lxc-guests.yml installs AdGuard Home
+# into /opt/AdGuardHome when it isn't there yet; app-config.yml then writes
+# its settings from ansible/files/apps/adguard/AdGuardHome.yaml.
+lxc_bind_mounts: []
+
+# Empty: the latest release from AdGuard. Set e.g. "v0.107.70" to pin the
+# first install (AdGuard updates itself afterwards from its dashboard).
+adguard_install_version: ""

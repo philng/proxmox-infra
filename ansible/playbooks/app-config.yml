@@ -165,6 +165,13 @@
         samba_absent: "{{ samba_users_absent | default([]) }}"
         samba_missing_linux: "{{ samba_users | default([]) | reject('in', ansible_facts.getent_passwd.keys() | list) | list }}"
 
+    # lxc-guests.yml leaves this note when it installed Samba itself, so an
+    # empty user list is expected there.
+    - name: Was Samba just installed by the repo?
+      ansible.builtin.stat:
+        path: /var/lib/proxmox-infra/samba-new
+      register: samba_new
+
     # Never (re)create users when Samba's user list looks empty or unreadable:
     # that means this smb.conf points pdbedit at a different user database,
     # and "adding" everyone would hand out new passwords.
@@ -177,7 +184,9 @@
           pct exec <fileserver id> -- pdbedit -L and the "passdb backend" / "private dir"
           lines in smb.conf. If the users really are new, run again with -e samba_allow_empty=true.
         quiet: true
-      when: not (samba_allow_empty | default(false) | bool)
+      when:
+        - not (samba_allow_empty | default(false) | bool)
+        - not samba_new.stat.exists
 
     - name: Users that need a password set, or removing
       ansible.builtin.set_fact:
@@ -215,6 +224,14 @@
       loop: "{{ samba_to_set | reject('in', samba_no_secret) | list }}"
       changed_when: true
       no_log: true
+
+    - name: Samba's users are set up; drop the fresh-install note
+      ansible.builtin.file:
+        path: /var/lib/proxmox-infra/samba-new
+        state: absent
+      when:
+        - samba_new.stat.exists
+        - samba_no_secret | length == 0
 
     # Removing a user: move the name from samba_users to samba_users_absent
     # in samba.yml. Only the Samba login goes (smbpasswd -x); the Linux
@@ -296,10 +313,28 @@
     - name: Push AdGuardHome.yaml
       when: adguard_repo_file is file
       block:
+        - name: Is there a live AdGuardHome.yaml?
+          ansible.builtin.stat:
+            path: "{{ adguard_dir }}/AdGuardHome.yaml"
+          register: adguard_live_stat
+
+        # A fresh install (playbooks/lxc-guests.yml) has none yet; the repo
+        # file becomes the first one, with the login from Bitwarden.
+        - name: A fresh install needs the login from Bitwarden
+          ansible.builtin.assert:
+            that: adguard_bw_id | length > 0
+            fail_msg: >-
+              AdGuard on {{ inventory_hostname }} has no settings yet, and Bitwarden has no
+              adguard/admin-password to log in with. Run scripts/apply.sh from the repo root
+              first, then this playbook again. Nothing was changed.
+            quiet: true
+          when: not adguard_live_stat.stat.exists
+
         - name: Read the live AdGuardHome.yaml
           ansible.builtin.slurp:
             src: "{{ adguard_dir }}/AdGuardHome.yaml"
           register: adguard_raw
+          when: adguard_live_stat.stat.exists
 
         # The login comes from Bitwarden once tofu has made the password;
         # until then the live login is kept. The bcrypt salt is derived from
@@ -312,7 +347,7 @@
                    'password': pw | password_hash('bcrypt', salt=(pw | hash('sha256'))[:22], ident='2a')}]
                  if adguard_bw_id else (live.users | default([])) }}
           vars:
-            live: "{{ adguard_raw.content | b64decode | from_yaml }}"
+            live: "{{ (adguard_raw.content | b64decode | from_yaml) if adguard_live_stat.stat.exists else {} }}"
             pw: "{{ lookup('bitwarden.secrets.lookup', adguard_bw_id) if adguard_bw_id else '' }}"
           no_log: true
 
@@ -324,7 +359,7 @@
             adguard_desired: >-
               {{ repo | combine({'users': adguard_users}) | combine(tls_keep) | combine(local_dns) }}
           vars:
-            live: "{{ adguard_raw.content | b64decode | from_yaml }}"
+            live: "{{ (adguard_raw.content | b64decode | from_yaml) if adguard_live_stat.stat.exists else {} }}"
             repo: "{{ lookup('ansible.builtin.file', adguard_repo_file) | from_yaml }}"
             local_rule: "[/{{ local_domain }}/]{{ local_dns_server }}"
             local_dns: >-

@@ -1,0 +1,331 @@
+# Finishes the containers that tofu creates (tofu/guests.tf), so a fresh node
+# ends up with a working fileserver and AdGuard:
+#   1. On the node, as root: the fileserver's bind mounts and any custom ID
+#      mapping (host_vars/<guest>/lxc.yml). The tofu API token can't set these.
+#   2. Python in each container, so Ansible can manage it.
+#   3. Samba (and NFS if exports lists shares) on the fileserver, AdGuard Home
+#      on adguard.
+# app-config.yml then pushes their settings from the repo.
+#
+# Safe on the existing containers: every step only ADDS what's missing. A
+# mount whose container path already exists, an installed package, an
+# existing /opt/AdGuardHome or AdGuard service unit are all left as they are.
+# Preview first; --check changes nothing:
+#   source scripts/load-secrets.sh && cd ansible
+#   VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml --check --diff
+#   VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml --diff
+
+- name: Container settings only root can set
+  hosts: lxc
+  gather_facts: false
+  vars:
+    pve_node: "{{ groups['proxmox'][0] }}"
+    # Restart a container after adding mounts it can't pick up live. Only a
+    # container that was missing its mounts (a new one) is ever restarted.
+    lxc_allow_restart: true
+  tasks:
+    - name: Read the container config
+      ansible.builtin.command: pct config {{ proxmox_vmid }}
+      delegate_to: "{{ pve_node }}"
+      register: lxc_conf
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: The container must exist
+      ansible.builtin.assert:
+        that: lxc_conf.rc == 0
+        fail_msg: >-
+          CT {{ proxmox_vmid }} ({{ inventory_hostname }}) isn't on the node yet. Create it first:
+          playbooks/lxc-template.yml, then scripts/token-role.sh guests and scripts/apply.sh
+          (README "Rebuilding from scratch").
+        quiet: true
+
+    # "mp0: /host/path,mp=/container/path,..." -> paths and "host path" pairs
+    - name: Compare the mounts with the repo
+      ansible.builtin.set_fact:
+        lxc_live_paths: >-
+          {{ mp_lines | map('regex_replace', '^.*[:,]mp=([^,]+).*$', '\1') | list }}
+        lxc_live_pairs: >-
+          {{ mp_lines | map('regex_replace', '^mp[0-9]+:[ ]*([^,]+),(?:.*,)?mp=([^,]+).*$', '\1 \2') | list }}
+        lxc_free_slots: >-
+          {{ range(0, 256) | reject('in', mp_lines | map('regex_replace', '^mp([0-9]+):.*$', '\1')
+             | map('int') | list) | list }}
+        lxc_live_idmap: >-
+          {{ lxc_conf.stdout_lines | select('match', '^lxc[.]idmap[:=]')
+             | map('regex_replace', '^lxc[.]idmap[:=][ ]*', '') | list }}
+      vars:
+        mp_lines: "{{ lxc_conf.stdout_lines | select('match', '^mp[0-9]+:') | list }}"
+
+    - name: Work out what's missing
+      ansible.builtin.set_fact:
+        lxc_missing_mounts: "{{ lxc_bind_mounts | default([]) | rejectattr('path', 'in', lxc_live_paths) | list }}"
+
+    - name: Mention mounts that differ from the repo (left as they are)
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} mounts something else at {{ item.path }} than the repo's
+          {{ item.host }}. Nothing was changed; fix host_vars/{{ inventory_hostname }}/lxc.yml
+          or the container by hand.
+      loop: "{{ lxc_bind_mounts | default([]) | selectattr('path', 'in', lxc_live_paths) | list }}"
+      when: (item.host ~ ' ' ~ item.path) not in lxc_live_pairs
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Mention mounts the repo doesn't list
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} has mounts that host_vars/{{ inventory_hostname }}/lxc.yml
+          doesn't list: {{ extra | join(', ') }}. A rebuilt container won't have them.
+      vars:
+        extra: "{{ lxc_live_paths | reject('in', lxc_bind_mounts | default([]) | map(attribute='path') | list) | list }}"
+      when: extra | length > 0
+
+    - name: Add the missing bind mounts
+      when: lxc_missing_mounts | length > 0
+      block:
+        - name: Check the host folders exist
+          ansible.builtin.stat:
+            path: "{{ item.host }}"
+          delegate_to: "{{ pve_node }}"
+          loop: "{{ lxc_missing_mounts }}"
+          loop_control:
+            label: "{{ item.host }}"
+          register: lxc_host_dirs
+
+        # Never created here: they are the data pools' folders.
+        - name: The host folders must already exist
+          ansible.builtin.assert:
+            that: missing | length == 0
+            fail_msg: >-
+              {{ missing | join(', ') }} doesn't exist on the node. Recreate or import the
+              pools first (README "Rebuilding from scratch", step 2). Nothing was changed.
+            quiet: true
+          vars:
+            found: >-
+              {{ lxc_host_dirs.results | selectattr('stat.exists') | selectattr('stat.isdir')
+                 | map(attribute='item.host') | list }}
+            missing: "{{ lxc_missing_mounts | map(attribute='host') | reject('in', found) | list }}"
+
+        - name: Add the mount (pct set)
+          ansible.builtin.command: >-
+            pct set {{ proxmox_vmid }} --mp{{ lxc_free_slots[idx] }}
+            {{ (item.host ~ ',mp=' ~ item.path ~ (',ro=1' if item.read_only | default(false) | bool else '')) | quote }}
+          delegate_to: "{{ pve_node }}"
+          loop: "{{ lxc_missing_mounts }}"
+          loop_control:
+            index_var: idx
+            label: "{{ item.host }} -> {{ item.path }}"
+          changed_when: true
+
+        - name: See whether the running container has them
+          ansible.builtin.command: pct config {{ proxmox_vmid }} --current
+          delegate_to: "{{ pve_node }}"
+          register: lxc_current
+          changed_when: false
+
+        - name: Restart the container so it sees the new mounts
+          ansible.builtin.command: pct reboot {{ proxmox_vmid }}
+          delegate_to: "{{ pve_node }}"
+          when:
+            - lxc_allow_restart | bool
+            - lxc_missing_mounts | map(attribute='path') | reject('in', lxc_current.stdout) | list | length > 0
+          changed_when: true
+
+    # --- ID mapping -----------------------------------------------------------
+
+    # Seeds the repo from the live container, like app-config-pull.yml does.
+    - name: Record the live ID mapping in the repo
+      ansible.builtin.copy:
+        content: |
+          # Written by playbooks/lxc-guests.yml from the live {{ inventory_hostname }}.
+          # Only a NEW container gets these applied; commit this file.
+          {{ {'lxc_idmap': lxc_live_idmap} | to_nice_yaml(indent=2) }}
+        dest: "{{ inventory_dir }}/host_vars/{{ inventory_hostname }}/lxc_idmap.yml"
+        mode: "0644"
+      delegate_to: localhost
+      when:
+        - lxc_live_idmap | length > 0
+        - lxc_idmap is not defined
+
+    # Only reached by a container with no mapping of its own while the repo
+    # has one, which in practice is a container tofu just built.
+    - name: Apply the repo's ID mapping to a new container
+      when:
+        - lxc_idmap | default([]) | length > 0
+        - lxc_live_idmap | length == 0
+      block:
+        - name: Allow root to map those host IDs
+          ansible.builtin.lineinfile:
+            path: "/etc/{{ item.0 }}"
+            line: "root:{{ item.1.split()[2] }}:{{ item.1.split()[3] }}"
+          delegate_to: "{{ pve_node }}"
+          loop: "{{ ['subuid', 'subgid'] | product(lxc_idmap) | list }}"
+          when: (item.0 == 'subuid') == (item.1.split()[0] == 'u')
+
+        - name: Stop the container
+          ansible.builtin.command: pct shutdown {{ proxmox_vmid }} --forceStop 1 --timeout 60
+          delegate_to: "{{ pve_node }}"
+          changed_when: true
+
+        - name: Add the lxc.idmap lines
+          ansible.builtin.lineinfile:
+            path: /etc/pve/lxc/{{ proxmox_vmid }}.conf
+            line: "lxc.idmap: {{ item }}"
+            insertbefore: '^[[]'
+            firstmatch: true
+          delegate_to: "{{ pve_node }}"
+          loop: "{{ lxc_idmap }}"
+
+        - name: Start the container
+          ansible.builtin.command: pct start {{ proxmox_vmid }}
+          delegate_to: "{{ pve_node }}"
+          changed_when: true
+
+- name: Python in the containers
+  hosts: lxc
+  gather_facts: false
+  tasks:
+    - name: Is Python there?
+      ansible.builtin.raw: command -v python3
+      register: lxc_python
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Install Python
+      ansible.builtin.raw: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y python3
+      when:
+        - lxc_python.rc != 0
+        - not ansible_check_mode
+      changed_when: true
+
+- name: Fileserver packages (Samba, NFS)
+  hosts: fileserver
+  handlers:
+    - name: Folder for the fresh-Samba note
+      ansible.builtin.file:
+        path: /var/lib/proxmox-infra
+        state: directory
+        mode: "0755"
+
+    - name: Note that Samba's user list starts empty
+      ansible.builtin.copy:
+        content: "Samba was installed by proxmox-infra's lxc-guests.yml; app-config.yml may add its users to the empty list.\n"
+        dest: /var/lib/proxmox-infra/samba-new
+        mode: "0644"
+  vars:
+    app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
+    # NFS only when the repo's exports file lists something.
+    fileserver_nfs: >-
+      {{ (app_dir ~ '/exports') is file and
+         (lookup('ansible.builtin.file', app_dir ~ '/exports').splitlines()
+          | map('trim') | reject('match', '^(#|$)') | list | length > 0) }}
+  tasks:
+    - name: Install Samba
+      ansible.builtin.apt:
+        name: samba
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      # app-config.yml normally refuses to add Samba users when Samba lists
+      # none (that usually means the wrong user database). On a fresh install
+      # an empty list is expected, so leave it a note.
+      notify: [Folder for the fresh-Samba note, Note that Samba's user list starts empty]
+
+    - name: Install the NFS server
+      ansible.builtin.apt:
+        name: nfs-kernel-server
+        state: present
+      when: fileserver_nfs | bool
+
+    - name: Samba runs at boot
+      ansible.builtin.service:
+        name: smbd
+        state: started
+        enabled: true
+
+- name: AdGuard Home
+  hosts: adguard
+  vars:
+    adguard_dir: /opt/AdGuardHome
+    adguard_url: >-
+      {{ ('https://github.com/AdguardTeam/AdGuardHome/releases/download/' ~ adguard_install_version)
+         if adguard_install_version | default('') | length > 0
+         else 'https://static.adguard.com/adguardhome/release' }}/AdGuardHome_linux_amd64.tar.gz
+  tasks:
+    - name: Is AdGuard Home installed?
+      ansible.builtin.stat:
+        path: "{{ adguard_dir }}/AdGuardHome"
+      register: adguard_bin
+
+    - name: Install AdGuard Home
+      when: not adguard_bin.stat.exists
+      block:
+        - name: Tools for the download
+          ansible.builtin.apt:
+            name: [ca-certificates, tar, gzip]
+            state: present
+            update_cache: true
+            cache_valid_time: 3600
+
+        - name: Download AdGuard Home
+          ansible.builtin.get_url:
+            url: "{{ adguard_url }}"
+            dest: /var/tmp/AdGuardHome_linux_amd64.tar.gz
+            mode: "0644"
+            timeout: 120
+
+        - name: Unpack into /opt
+          ansible.builtin.unarchive:
+            src: /var/tmp/AdGuardHome_linux_amd64.tar.gz
+            dest: "{{ adguard_dir | dirname }}"
+            remote_src: true
+            creates: "{{ adguard_dir }}/AdGuardHome"
+      always:
+        - name: Remove the download
+          ansible.builtin.file:
+            path: /var/tmp/AdGuardHome_linux_amd64.tar.gz
+            state: absent
+
+    # An existing install has its own unit (AdGuardHome -s install); keep it.
+    - name: Look for an AdGuard service unit
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/systemd/system/AdGuardHome.service
+        - /lib/systemd/system/AdGuardHome.service
+      register: adguard_units
+
+    # Same service name and command as `AdGuardHome -s install`. It waits for
+    # AdGuardHome.yaml, so AdGuard's setup wizard never runs: app-config.yml
+    # writes the settings and starts it.
+    - name: AdGuard service unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/AdGuardHome.service
+        mode: "0644"
+        content: |
+          # Installed by proxmox-infra (ansible/playbooks/lxc-guests.yml).
+          [Unit]
+          Description=AdGuard Home
+          After=network-online.target
+          Wants=network-online.target
+          ConditionPathExists={{ adguard_dir }}/AdGuardHome.yaml
+
+          [Service]
+          WorkingDirectory={{ adguard_dir }}
+          ExecStart={{ adguard_dir }}/AdGuardHome -s run
+          Restart=always
+          RestartSec=10
+
+          [Install]
+          WantedBy=multi-user.target
+      when: adguard_units.results | selectattr('stat.exists') | list | length == 0
+      register: adguard_unit
+
+    - name: AdGuard runs at boot
+      ansible.builtin.systemd_service:
+        name: AdGuardHome
+        enabled: true
+        daemon_reload: "{{ adguard_unit is changed }}"
+      when: not ansible_check_mode or adguard_units.results | selectattr('stat.exists') | list | length > 0

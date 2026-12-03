@@ -81,8 +81,12 @@ token create volumes for *new* guests on an existing storage. It cannot
 change the storage or the pool.
 
 Bind mounts of host datasets into containers can only be set by `root@pam`,
-so the token can never add or change them. Set them in the UI or with
-`pct set`.
+so the token can never add or change them. They are listed in
+`ansible/inventory/host_vars/<guest>/lxc.yml`, and
+`ansible/playbooks/lxc-guests.yml` adds missing ones with `pct set` on the
+node. It only adds: a mount whose container path already exists is never
+changed or removed, and it stops if a host folder doesn't exist rather than
+create it.
 
 ## Before any apply that changes real guests
 

@@ -201,27 +201,49 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
 ```sh
 scripts/bootstrap.sh                 # tools, .env, Bitwarden, API token, Tailscale login
 scripts/doctor.sh                    # read-only check, prints fixes
-scripts/apply.sh                     # secrets, tailnet policy, MagicDNS, guests in tofu
+scripts/token-role.sh guests         # let tofu create guests (no storage rights)
+cd ansible
+VIA_LAN=1 ansible-playbook playbooks/lxc-template.yml   # Debian template for the containers
+cd ..
+scripts/apply.sh                     # secrets, tailnet policy, MagicDNS, creates fileserver + adguard
 cd ansible
 VIA_LAN=1 ansible-playbook playbooks/proxmox-host.yml   # repos, root keys, key-only SSH
+VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml     # bind mounts, Samba/NFS, AdGuard Home
 VIA_LAN=1 ansible-playbook playbooks/users.yml          # your login everywhere
 VIA_LAN=1 ansible-playbook playbooks/tailscale.yml      # join the tailnet
 VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, NFS, AdGuard configs
 ```
 
+How the containers get built: `tofu/guests.tf` creates fileserver (CT 100)
+and adguard (CT 101) from the Debian template that `lxc-template.yml`
+downloads, with the same IDs, MACs, IPs, sizes and network. Then
+`lxc-guests.yml` does what only root can: the fileserver's bind mounts of
+the data folders (`ansible/inventory/host_vars/fileserver/lxc.yml`), plus
+Python, Samba (NFS if `exports` lists shares) and AdGuard Home. Finally
+`app-config.yml` writes their settings. On a fresh install it sets up the
+Samba users and AdGuard's login from Bitwarden. Differences from the
+originals: Debian 13 instead of whatever they were built from, and adguard
+without `keyctl`, which only root can set and AdGuard doesn't need.
+
+**Checking that the live containers are left alone** (both read-only):
+```sh
+scripts/check-plan.sh                                   # expect no changes to the guests
+cd ansible && VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml --check --diff
+```
+The first should list no `proxmox_virtual_environment_container` changes.
+The second should report nothing changed for fileserver and adguard. It
+also writes `host_vars/<guest>/lxc_idmap.yml` if a container has a custom
+ID mapping, so a rebuild gets the same one (commit it).
+
 **Captured in the repo:** the node's apt repos, SSH and firewall rules; your
 login and SSH keys on every machine; every password and key (made by tofu,
 kept in Bitwarden); the Tailscale policy, MagicDNS and auth key; the
-guest definitions (`tofu/guests.tf`); the Samba, NFS and AdGuard configs and
+guest definitions (`tofu/guests.tf`), their OS template, bind mounts and
+the packages inside (Samba, NFS, AdGuard Home); the Samba, NFS and AdGuard configs and
 Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition.
 
 **Not captured yet:**
-- **Recreating the existing containers.** `tofu/guests.tf` was imported from
-  the live guests. It describes them, but its OS template is a placeholder,
-  so a fresh node can't build them from it yet. The packages inside
-  (Samba, NFS, AdGuard Home) aren't installed by the repo either, only
-  configured.
 - **ZFS pools and the data on them.** Restore them from your own backups.
 - **The node's network config** (bridges, VLANs). Done by hand with console
   access ([docs/NETWORK.md](docs/NETWORK.md)).
