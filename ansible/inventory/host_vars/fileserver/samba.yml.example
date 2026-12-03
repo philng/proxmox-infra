@@ -4,3 +4,8 @@
 samba_users:
   - alice
   - bob
+
+# To remove a user, move the name here. app-config.yml removes only the
+# Samba login (smbpasswd -x); the Linux account and its files stay.
+samba_users_absent:
+  - carol

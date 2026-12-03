@@ -149,6 +149,7 @@
           {{ samba_pdbedit.stdout_lines | select('search', ':')
              | map('split', ':') | map('first') | map('trim') | list }}
         samba_wanted: "{{ samba_users | default([]) }}"
+        samba_absent: "{{ samba_users_absent | default([]) }}"
         samba_missing_linux: "{{ samba_users | default([]) | reject('in', ansible_facts.getent_passwd.keys() | list) | list }}"
 
     # Never (re)create users when Samba's user list looks empty or unreadable:
@@ -165,9 +166,10 @@
         quiet: true
       when: not (samba_allow_empty | default(false) | bool)
 
-    - name: Users that need a password set
+    - name: Users that need a password set, or removing
       ansible.builtin.set_fact:
         samba_to_set: "{{ samba_wanted if samba_set_passwords | bool else samba_wanted | reject('in', samba_existing) | list }}"
+        samba_remove: "{{ samba_absent | select('in', samba_existing) | list }}"
 
     - name: Users without a Bitwarden password
       ansible.builtin.set_fact:
@@ -198,13 +200,54 @@
       changed_when: true
       no_log: true
 
+    # Removing a user: move the name from samba_users to samba_users_absent
+    # in samba.yml. Only the Samba login goes (smbpasswd -x); the Linux
+    # account and every file it owns stay.
+    - name: Check the Samba users to remove
+      ansible.builtin.assert:
+        that: samba_absent | select('in', samba_wanted) | list | length == 0
+        fail_msg: >-
+          {{ samba_absent | select('in', samba_wanted) | join(', ') }} is in both
+          samba_users and samba_users_absent in samba.yml; keep it in one.
+        quiet: true
+      when: samba_absent | length > 0
+
+    - name: Refuse to remove a Samba user that smb.conf still uses
+      ansible.builtin.assert:
+        that: samba_absent_in_use | length == 0
+        fail_msg: >-
+          files/apps/{{ inventory_hostname }}/smb.conf still names
+          {{ samba_absent_in_use | join(', ') }} (valid users, force user, write list, ...).
+          Take it out of smb.conf first, or a share could lose its only login.
+        quiet: true
+      vars:
+        smb_user_refs: >-
+          {{ ((lookup('ansible.builtin.file', app_dir ~ '/smb.conf') if (app_dir ~ '/smb.conf') is file else '')
+              | regex_findall('(?im)^[ \t]*(?:valid users|force user|admin users|write list|read list|guest account)[ \t]*=[ \t]*(.*)$'))
+             | map('regex_replace', '[,@+&]', ' ') | map('split') | flatten | map('lower') | list }}
+        samba_absent_in_use: "{{ samba_absent | map('lower') | select('in', smb_user_refs) | list }}"
+      when: samba_absent | length > 0
+
+    - name: Samba users to remove
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Would remove' if ansible_check_mode else 'Removing' }} the Samba login for
+          {{ samba_remove | join(', ') }} (Linux account and files stay).
+      when: samba_remove | length > 0
+
+    - name: Remove Samba users listed in samba_users_absent
+      ansible.builtin.command:
+        cmd: smbpasswd -x {{ item | quote }}
+      loop: "{{ samba_remove }}"
+      changed_when: true
+
     - name: Mention Samba users the repo doesn't list
       ansible.builtin.debug:
         msg: >-
           In Samba but not in host_vars/fileserver/samba.yml: {{ extra | join(', ') }}.
-          Remove one in the guest with  smbpasswd -x NAME  or add it to the list.
+          Add each to samba_users (keep) or samba_users_absent (remove).
       vars:
-        extra: "{{ samba_existing | reject('in', samba_wanted) | list }}"
+        extra: "{{ samba_existing | reject('in', samba_wanted) | reject('in', samba_absent) | list }}"
       when: extra | length > 0
 
     # --- Cockpit (opt-in) -------------------------------------------------------
