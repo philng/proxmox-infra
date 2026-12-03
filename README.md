@@ -16,7 +16,7 @@ pools, datasets, disks or Proxmox storage entries. See
 ```
 scripts/   safety checks (plan check, pre-apply ZFS snapshot, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
-docs/      SAFETY.md, APP-CONFIG.md (Samba, NFS, AdGuard configs)
+docs/      SAFETY.md, APP-CONFIG.md (Samba, NFS, AdGuard configs), USERS.md (your login)
 ```
 
 ## Tools
@@ -148,6 +148,10 @@ VIA_LAN=1 ansible-playbook playbooks/app-config.yml --diff      # validate, push
 ```
 
 See [docs/APP-CONFIG.md](docs/APP-CONFIG.md).
+
+Your own login (`philng`) goes on the host and every guest with
+`playbooks/users.yml`: sudo, your GitHub SSH keys, its password in
+Bitwarden, and a Proxmox web UI login. See [docs/USERS.md](docs/USERS.md).
 
 The host baseline also enforces break-glass SSH: an exact list of root keys
 from `ansible/inventory/group_vars/proxmox/ssh.yml`, with key-only sshd on

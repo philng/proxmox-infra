@@ -1,0 +1,100 @@
+# Your login (admin_user, group_vars/all/users.yml) on the Proxmox host and
+# every container and VM in the inventory. Run `scripts/apply.sh` first so
+# its password exists in Bitwarden (user/<admin_user>/password).
+#
+#   source scripts/load-secrets.sh && cd ansible
+#   ansible-playbook playbooks/users.yml --check --diff
+#   ansible-playbook playbooks/users.yml
+#
+# Root SSH stays as it is until you set root_ssh_in_guests: false (see
+# docs/USERS.md). The Proxmox host keeps key-only root SSH: Proxmox and this
+# repo's container access use it.
+
+- name: Your login on the Proxmox host
+  hosts: proxmox
+  # Ansible logs in as root here, and Proxmox has no sudo yet, so no become.
+  tasks:
+    - name: Account, sudo and SSH keys
+      ansible.builtin.import_tasks: ../tasks/admin-user.yml
+
+    - name: Read Proxmox users
+      ansible.builtin.command: pveum user list --output-format json
+      register: pve_users
+      changed_when: false
+      check_mode: false
+      when: admin_user_pve_admin | bool
+
+    - name: Proxmox web UI login for admin_user
+      ansible.builtin.command: pveum user add {{ (admin_user ~ '@pam') | quote }} --comment "Managed by proxmox-infra"
+      when:
+        - admin_user_pve_admin | bool
+        - (admin_user ~ '@pam') not in (pve_users.stdout | from_json | map(attribute='userid') | list)
+      changed_when: true
+
+    - name: Read Proxmox permissions
+      ansible.builtin.command: pveum acl list --output-format json
+      register: pve_acl
+      changed_when: false
+      check_mode: false
+      when: admin_user_pve_admin | bool
+
+    - name: Administrator role for admin_user
+      ansible.builtin.command: pveum acl modify / --users {{ (admin_user ~ '@pam') | quote }} --roles Administrator
+      when:
+        - admin_user_pve_admin | bool
+        - pve_acl.stdout | from_json
+          | selectattr('path', 'equalto', '/')
+          | selectattr('ugid', 'equalto', admin_user ~ '@pam')
+          | selectattr('roleid', 'equalto', 'Administrator') | list | length == 0
+      changed_when: true
+
+- name: Your login in the containers and VMs
+  hosts: guests
+  # LXCs are reached as root through pct; VMs may log in as another user.
+  become: "{{ (ansible_user | default('root')) != 'root' }}"
+  vars:
+    disable_root_ssh: "{{ not (root_ssh_in_guests | bool) }}"
+  handlers:
+    - name: Handlers
+      ansible.builtin.import_tasks: ../tasks/handlers.yml
+  tasks:
+    - name: Account, sudo and SSH keys
+      ansible.builtin.import_tasks: ../tasks/admin-user.yml
+
+    # VMs are reached over SSH, so before root SSH goes, prove that
+    # admin_user can log in with a key from your ssh-agent and use sudo, and
+    # that Ansible itself logs in as admin_user (ansible_user in hosts.yml).
+    # LXCs don't need this: Ansible reaches them through the node (pct).
+    - name: Check that you can get in as admin_user first
+      when: disable_root_ssh | bool and 'vms' in group_names
+      block:
+        - name: Ansible must log in as admin_user, not root
+          ansible.builtin.assert:
+            that: (ansible_user | default('root')) == admin_user
+            fail_msg: >-
+              Set ansible_user: {{ admin_user }} for {{ inventory_hostname }} in
+              inventory/hosts.yml (and pass --ask-become-pass or set
+              admin_user_sudo_nopasswd) before turning root SSH off, or
+              Ansible would lock itself out. Nothing was changed.
+            quiet: true
+
+        - name: Key login as admin_user works
+          ansible.builtin.command: >-
+            ssh -o BatchMode=yes -o PasswordAuthentication=no -o ConnectTimeout=10
+            {{ admin_user }}@{{ ansible_host | default(inventory_hostname) }} true
+          delegate_to: localhost
+          become: false
+          changed_when: false
+          check_mode: false
+
+    # Writes PermitRootLogin no while root_ssh_in_guests is false, and puts
+    # prohibit-password back when it's true again. Leaves sshd alone on a
+    # guest this repo has never configured, unless root SSH is being turned off.
+    - name: Has this repo configured sshd here?
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/00-proxmox-infra.conf
+      register: repo_sshd
+
+    - name: Root SSH as set by root_ssh_in_guests
+      ansible.builtin.include_tasks: ../tasks/sshd-key-only.yml
+      when: disable_root_ssh | bool or repo_sshd.stat.exists

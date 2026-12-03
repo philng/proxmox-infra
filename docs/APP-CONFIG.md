@@ -66,7 +66,7 @@ The first pull adds `hosts allow = <home LAN> 127.0.0.1` to the repo's
 also stops anything outside the LAN from connecting. The tailnet policy
 blocks SMB and NFS too (docs/NETWORK.md).
 
-## No printer sharing
+## No printer or home-folder sharing
 
 Debian's default `smb.conf` shares every printer (`[printers]`, `[print$]`)
 and runs Samba's print spooler. The fileserver has no printers, so the pull
@@ -80,6 +80,10 @@ disable spoolss = yes
 ```
 
 `app-config.yml` refuses to push an `smb.conf` that still shares printers.
+
+The pull also removes `[homes]`, Samba's default share that offers every
+user's home folder under their own name. Shares are listed one by one in
+`smb.conf`, and the push refuses a `[homes]` section.
 The settings live in `ansible/inventory/host_vars/fileserver/printing.yml`.
 
 ## Everyday changes
@@ -111,7 +115,8 @@ What the push does:
 - **Users:** a missing user gets a Linux account with no login shell and
   no home folder, and its Samba password from Bitwarden. Users already in
   Samba are left alone. `-e samba_set_passwords=true` resets every listed
-  user to their Bitwarden password. Users in Samba but not in either list
+  user to their Bitwarden password; `-e '{"samba_reset_users": ["NAME"]}'`
+  resets just those. Users in Samba but not in either list
   are reported, never deleted.
 - **Remove a user:** move the name from `samba_users` to
   `samba_users_absent` in `samba.yml`. The push runs `smbpasswd -x` for it

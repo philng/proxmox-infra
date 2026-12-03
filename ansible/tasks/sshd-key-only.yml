@@ -1,4 +1,5 @@
-# Key-only SSH: no passwords over SSH, root only with a key. Regular sshd keeps
+# Key-only SSH: no passwords over SSH, root only with a key (or not at all in
+# the guests when root_ssh_in_guests is false, group_vars/all/users.yml). Regular sshd keeps
 # running on all interfaces, so LAN access works even if Tailscale is down.
 - name: Check for sshd
   ansible.builtin.stat:
@@ -23,7 +24,7 @@
           # Managed by proxmox-infra (Ansible)
           PasswordAuthentication no
           KbdInteractiveAuthentication no
-          PermitRootLogin prohibit-password
+          PermitRootLogin {{ 'no' if ('guests' in group_names and not (root_ssh_in_guests | default(true) | bool)) else 'prohibit-password' }}
           PubkeyAuthentication yes
         mode: "0644"
         validate: sshd -t -f %s
