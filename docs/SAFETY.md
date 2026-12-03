@@ -66,7 +66,7 @@ pveum role add TofuGuests -privs "VM.Allocate VM.Audit VM.Clone \
   VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk \
   VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options \
   VM.Migrate VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit \
-  SDN.Use Sys.Audit"
+  SDN.Use Sys.Audit VM.GuestAgent.Audit"   # the last one on Proxmox 9+ only
 
 pveum acl modify / --users tofu@pve --roles TofuGuests
 pveum acl modify / --tokens 'tofu@pve!automation' --roles TofuGuests
