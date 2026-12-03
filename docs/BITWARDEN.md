@@ -36,7 +36,7 @@ read from, or written to, one Secrets Manager project.
    `/organizations/<id>/...`) as `BW_ORGANIZATION_ID`. EU accounts uncomment
    the two EU URLs.
 6. **Install the tools** (bws, jq, tofu, Ansible) with mise, contained to
-   this repo: `mise trust && mise install && mise run setup`. See
+   this repo: `scripts/bootstrap.sh`. See
    [Tools](../README.md#tools).
 7. **Load and check:**
    ```sh

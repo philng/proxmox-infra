@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# First-time (and any-time) setup of this repo's toolchain. Safe to re-run.
+#
+#   scripts/bootstrap.sh                  # everything
+#   scripts/bootstrap.sh --no-shell-hook  # don't touch your shell rc file
+#
+# 1. Installs mise if it's missing (Homebrew on macOS if you have it,
+#    otherwise the official installer into ~/.local/bin). Nothing else is
+#    installed system-wide.
+# 2. Installs the pinned tools from mise.toml (tofu, jq, bws, Python), then
+#    Ansible, pre-commit and the Ansible collections into .venv/ and
+#    .ansible/ in this repo, and the git pre-commit hooks.
+# 3. Adds the mise shell hook to your rc file once, so the tools are on PATH
+#    whenever you're inside this repo (and only then).
+# 4. Creates .env from .env.example if there isn't one yet.
+set -euo pipefail
+
+shell_hook=1
+for arg in "$@"; do
+  case $arg in
+    --no-shell-hook) shell_hook=0 ;;
+    -h | --help) sed -n '2,15p' "$0"; exit 0 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+step() { printf '\n==> %s\n' "$*"; }
+
+# --- 1. mise ---------------------------------------------------------------
+export PATH="$HOME/.local/bin:$PATH"
+if command -v mise >/dev/null; then
+  step "mise already installed: $(mise --version)"
+else
+  step "Installing mise"
+  if [[ "$(uname -s)" == Darwin ]] && command -v brew >/dev/null; then
+    brew install mise
+  else
+    command -v curl >/dev/null || { echo "curl is required to install mise" >&2; exit 1; }
+    curl -fsSL https://mise.run | sh
+  fi
+  command -v mise >/dev/null || { echo "mise installed but not on PATH" >&2; exit 1; }
+fi
+
+# --- 2. Tools --------------------------------------------------------------
+step "Installing pinned tools (mise.toml)"
+mise trust --quiet "$repo/mise.toml"
+mise install
+
+step "Installing Ansible, pre-commit and collections into the repo"
+mise run setup
+
+# --- 3. Shell hook ---------------------------------------------------------
+if ((shell_hook)); then
+  # shellcheck disable=SC2016  # the hook line must stay literal
+  case "$(basename "${SHELL:-bash}")" in
+    zsh) rc="$HOME/.zshrc" line='eval "$(mise activate zsh)"' ;;
+    bash) rc="$HOME/.bashrc" line='eval "$(mise activate bash)"' ;;
+    fish) rc="$HOME/.config/fish/config.fish" line='mise activate fish | source' ;;
+    *) rc="" ;;
+  esac
+  if [[ -z "$rc" ]]; then
+    step "Unknown shell ${SHELL:-}: add the mise hook yourself (https://mise.jdx.dev)"
+  elif grep -qs 'mise activate' "$rc"; then
+    step "Shell hook already in $rc"
+  else
+    step "Adding the mise shell hook to $rc"
+    mkdir -p "$(dirname "$rc")"
+    printf '\n# mise: per-directory tool versions (added by proxmox-infra bootstrap)\n%s\n' "$line" >>"$rc"
+    new_terminal=1
+  fi
+fi
+
+# --- 4. .env ---------------------------------------------------------------
+if [[ ! -f .env ]]; then
+  cp .env.example .env
+  chmod 600 .env
+  step "Created .env from .env.example. Fill in the Bitwarden token (docs/BITWARDEN.md)."
+fi
+
+# --- Done ------------------------------------------------------------------
+step "Versions"
+mise run doctor
+
+echo
+echo "Setup complete."
+if [[ "${new_terminal:-0}" == 1 ]]; then
+  echo "Open a new terminal (or run: exec \$SHELL) so the tools are on PATH in this repo."
+elif ((!shell_hook)); then
+  echo "No shell hook: prefix commands with 'mise exec --', e.g. mise exec -- tofu version"
+fi

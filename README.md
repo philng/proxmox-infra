@@ -22,23 +22,21 @@ docs/      SAFETY.md
 
 Every tool this repo needs (OpenTofu, jq, the `bws` CLI, Python, Ansible,
 pre-commit and the Ansible collections) is pinned in `mise.toml` and
-installed per repo, so nothing on your system changes.
+installed per repo, so nothing on your system changes. One command sets it
+all up on macOS or Linux, and is safe to re-run:
 
-1. Install [mise](https://mise.jdx.dev), a single binary: `brew install mise`
-   (macOS) or `curl https://mise.run | sh` (Linux/macOS, puts it in
-   `~/.local/bin`).
-2. Hook it into your shell, so the tools are on PATH only inside this repo:
-   `echo 'eval "$(mise activate zsh)"' >> ~/.zshrc` (use `bash` and
-   `~/.bashrc` for bash), then open a new terminal.
-3. In the repo:
-   ```sh
-   mise trust && mise install   # tofu, jq, bws, Python
-   mise run setup               # Ansible, pre-commit, collections -> .venv/, .ansible/
-   mise run doctor              # prints the versions in use
-   ```
+```sh
+scripts/bootstrap.sh
+```
+
+It installs [mise](https://mise.jdx.dev) if needed (Homebrew on macOS,
+otherwise into `~/.local/bin`), the pinned tools, Ansible and pre-commit into
+`.venv/` and collections into `.ansible/`, the git hooks, a `.env` from
+`.env.example`, and adds the mise hook to your shell rc once so the tools are
+on PATH only inside this repo. `--no-shell-hook` skips the rc edit (then
+prefix commands with `mise exec --`). `mise run doctor` shows the versions.
 
 To remove it all: delete `.venv/` and `.ansible/`, and run `mise prune`.
-Without the shell hook, prefix commands with `mise exec --`.
 
 ## One-time setup
 
@@ -56,7 +54,7 @@ Without the shell hook, prefix commands with `mise exec --`.
    `proxmox/api-token`. `.env` holds only the Bitwarden access token.
 3. `source scripts/load-secrets.sh`, then `cd tofu && tofu init`, and commit
    `tofu/.terraform.lock.hcl`.
-4. `mise run setup` (see [Tools](#tools)) installs the pre-commit hooks.
+4. `scripts/bootstrap.sh` (see [Tools](#tools)) installs the pre-commit hooks.
    They block commits that contain secrets (gitleaks, private keys, `.env`,
    state).
 
