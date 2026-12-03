@@ -13,7 +13,7 @@ variable "guest_credentials" {
 }
 
 variable "credential_rotation" {
-  description = "Bump a guest's (or \"pve-root\"/\"haos-owner\"/\"admin-user\") number to generate new credentials"
+  description = "Bump a guest's (or \"pve-root\"/\"haos-owner\"/\"haos-<user>\"/\"admin-user\") number to generate new credentials"
   type        = map(number)
   default     = {}
 }
@@ -110,8 +110,8 @@ resource "bitwarden-secrets_secret" "admin_user_password" {
 }
 
 # --- Home Assistant OS ------------------------------------------------------
-# HAOS has no cloud-init. Use this password when you create the owner account
-# during onboarding at http://homeassistant.local:8123.
+# HAOS has no cloud-init. ansible/playbooks/haos.yml creates the owner account
+# with this password through Home Assistant's onboarding API.
 
 resource "random_password" "haos_owner" {
   length           = 32
@@ -125,7 +125,31 @@ resource "bitwarden-secrets_secret" "haos_owner_password" {
   key        = "haos/owner-password"
   value      = random_password.haos_owner.result
   project_id = local.bw_project_id
-  note       = "Home Assistant owner account, typed in during onboarding. ${local.managed_note}"
+  note       = "Home Assistant owner account (set by ansible/playbooks/haos.yml). ${local.managed_note}"
+}
+
+# Extra Home Assistant accounts: haos_users in
+# ansible/inventory/group_vars/proxmox/haos.yml (local.haos, from haos.tf).
+# Rotate one with credential_rotation = { "haos-<username>" = 1 }.
+locals {
+  haos_users = toset([for u in try(coalescelist(local.haos.haos_users, []), []) : u.username])
+}
+
+resource "random_password" "haos_user" {
+  for_each         = local.haos_users
+  length           = 24
+  override_special = "-_.,:+=@%"
+  keepers = {
+    rotation = lookup(var.credential_rotation, "haos-${each.key}", 0)
+  }
+}
+
+resource "bitwarden-secrets_secret" "haos_user_password" {
+  for_each   = local.haos_users
+  key        = "haos/user/${each.key}/password"
+  value      = random_password.haos_user[each.key].result
+  project_id = local.bw_project_id
+  note       = "Home Assistant login for ${each.key} (set by ansible/playbooks/haos.yml). ${local.managed_note}"
 }
 
 # --- Samba users on the fileserver -----------------------------------------
@@ -210,6 +234,16 @@ resource "local_file" "ansible_bitwarden_ids" {
           pve-root      = { password = bitwarden-secrets_secret.pve_root_password.id }
           adguard_admin = { password = bitwarden-secrets_secret.adguard_admin_password.id }
           admin_user    = { password = bitwarden-secrets_secret.admin_user_password.id }
+
+          haos = {
+            owner_password = bitwarden-secrets_secret.haos_owner_password.id
+            users = {
+              for u in local.haos_users : u => { password = bitwarden-secrets_secret.haos_user_password[u].id }
+            }
+            # Optional, saved by scripts/setup-bitwarden.sh (docs/HAOS.md).
+            api_token     = lookup(local.bw_secret_ids, "haos/api-token", null)
+            home_location = lookup(local.bw_secret_ids, "haos/home-location", null)
+          }
 
           samba = {
             for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }
