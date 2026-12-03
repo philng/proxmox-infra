@@ -13,6 +13,12 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+repo="$here/.."
+# Load the Bitwarden secrets if this shell hasn't yet.
+if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
+  # shellcheck disable=SC1091
+  source "$repo/scripts/load-secrets.sh"
+fi
 cd "$here/../tofu"
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 

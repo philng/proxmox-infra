@@ -92,7 +92,7 @@ ask_secret() { # prompt without echo; $1 = prompt
 # --- 1. Region and access token --------------------------------------------
 if ((eu)); then
   env_set BW_API_URL "https://api.bitwarden.eu"
-  env_set BW_IDENTITY_URL "https://identity.bitwarden.eu"
+  env_set BW_IDENTITY_API_URL "https://identity.bitwarden.eu"
   env_set BWS_SERVER_URL "https://vault.bitwarden.eu"
 fi
 server_url=$(env_get BWS_SERVER_URL)
