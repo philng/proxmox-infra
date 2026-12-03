@@ -28,7 +28,7 @@ every PR (GitHub Actions).
 | `prevent_destroy` on every guest | Any plan that deletes or replaces a guest (and with it, its volumes). |
 | `ignore_changes` on disks and mount points | Disk resizes, moves and detaches. |
 | `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. |
-| `scripts/pre-apply.sh` | Applying without a recent backup of every guest; takes a recursive snapshot of every pool. |
+| `scripts/pre-apply.sh` | Takes a recursive snapshot of every pool before guests change (a snapshot, not a backup). |
 | CI and pre-commit | Code that drops a guard, adds storage resources, or lets Ansible touch storage. |
 
 ## API token
@@ -86,8 +86,8 @@ so the token can never add or change them. Set them in the UI or with
 
 ## Before any apply that changes real guests
 
-One command does all three steps below, and only runs the backup check and
-snapshot when the plan touches guests:
+One command does all three steps below, and only takes the snapshot when
+the plan touches guests:
 
 ```sh
 scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
@@ -95,13 +95,11 @@ scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
 
 By hand:
 
-1. **Back up and snapshot:**
+1. **Snapshot:**
    ```sh
    scripts/pre-apply.sh   # PVE_SSH comes from .env
    ```
-   This refuses to continue unless every guest has a vzdump/PBS backup newer
-   than 48 hours (`MAX_BACKUP_AGE_HOURS` to change). Then it runs
-   `zfs snapshot -r <pool>@pre-tofu-<timestamp>` for every pool.
+   Runs `zfs snapshot -r <pool>@pre-tofu-<timestamp>` for every pool.
 2. **Plan and check:**
    ```sh
    scripts/check-plan.sh
@@ -122,7 +120,6 @@ zfs list -t snapshot -o name,creation | grep pre-tofu
 # Roll a single dataset back (destroys changes made after the snapshot)
 zfs rollback <pool>/<dataset>@pre-tofu-<timestamp>
 
-# Or restore a guest from its backup in the UI: guest → Backup → Restore
 ```
 
 Snapshots hold on to deleted blocks, so remove old ones once you're happy:

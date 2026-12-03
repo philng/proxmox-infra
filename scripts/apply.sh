@@ -8,8 +8,8 @@
 #
 # 1. scripts/check-plan.sh: plans and refuses deletes, replaces, storage and
 #    disk changes. Stops here if there's nothing to do.
-# 2. scripts/pre-apply.sh: only if the plan changes Proxmox guests. Every
-#    guest needs a backup newer than 48h; then a ZFS snapshot of every pool.
+# 2. scripts/pre-apply.sh: only if the plan changes Proxmox guests. Takes a
+#    ZFS snapshot of every pool.
 # 3. Shows the summary and asks before applying exactly that plan.
 set -euo pipefail
 
@@ -38,7 +38,7 @@ if [[ -z "$changes" && "$imports" == 0 ]]; then
 fi
 
 if grep -qE ' proxmox_virtual_environment_(vm|container)\.' <<<"$changes"; then
-  echo "The plan changes Proxmox guests: checking backups and taking a snapshot."
+  echo "The plan changes Proxmox guests: taking a ZFS snapshot first."
   "$repo/scripts/pre-apply.sh"
 fi
 
