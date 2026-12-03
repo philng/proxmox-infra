@@ -1,0 +1,7 @@
+# Local names: every host is <name>.<local_domain>, e.g. fileserver.home.arpa.
+# home.arpa is the name reserved for home networks (RFC 8375). The UniFi
+# gateway answers for it (set the network's Domain Name to home.arpa in
+# UniFi and add the records from dns/hosts.json; scripts/hosts.sh makes it).
+local_domain: home.arpa
+# AdGuard forwards <name>.home.arpa and reverse lookups for the LAN here.
+local_dns_server: "{{ home_lan_gateway }}"

@@ -201,14 +201,24 @@
             pw: "{{ lookup('bitwarden.secrets.lookup', adguard_bw_id) if adguard_bw_id else '' }}"
           no_log: true
 
-        - name: Merge the repo file with the login and the live TLS key
+        # <name>.home.arpa and reverse lookups for the LAN go to the UniFi
+        # gateway (group_vars/all/dns.yml), whatever the repo file says.
+        - name: Merge the repo file with the login, local DNS and the live TLS key
           ansible.builtin.set_fact:
             adguard_live: "{{ live }}"
             adguard_desired: >-
-              {{ repo | combine({'users': adguard_users}) | combine(tls_keep) }}
+              {{ repo | combine({'users': adguard_users}) | combine(tls_keep) | combine(local_dns) }}
           vars:
             live: "{{ adguard_raw.content | b64decode | from_yaml }}"
             repo: "{{ lookup('ansible.builtin.file', adguard_repo_file) | from_yaml }}"
+            local_rule: "[/{{ local_domain }}/]{{ local_dns_server }}"
+            local_dns: >-
+              {{ {'dns': (repo.dns | default({})) | combine({
+                    'upstream_dns': [local_rule] + ((repo.dns | default({})).upstream_dns | default([])
+                                     | reject('match', '^\[/' ~ local_domain | regex_escape ~ '/\]') | list),
+                    'local_ptr_upstreams': [local_dns_server] + ((repo.dns | default({})).local_ptr_upstreams | default([])
+                                            | reject('equalto', local_dns_server) | list),
+                    'use_private_ptr_resolvers': true})} }}
             tls_keep: >-
               {{ {'tls': repo.tls | combine({
                     'private_key': (live.tls | default({})).private_key | default(''),

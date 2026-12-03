@@ -15,6 +15,7 @@ pools, datasets, disks or Proxmox storage entries. See
 
 ```
 scripts/   safety checks (plan check, pre-apply ZFS snapshot, guards)
+dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
 docs/      SAFETY.md, APP-CONFIG.md (Samba, NFS, AdGuard configs)
 ```
 

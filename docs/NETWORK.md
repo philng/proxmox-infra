@@ -99,3 +99,32 @@ and nowhere else:
 - The Proxmox firewall (when on) only accepts those ports from the home LAN.
 - Your router must not port-forward 139, 445, 111 or 2049. Nothing in this
   repo can check that; look in UniFi under port forwarding.
+
+## Local names (UniFi)
+
+Every machine gets a name under `home.arpa`, the domain reserved for home
+networks: `dangerface.home.arpa`, `fileserver.home.arpa`,
+`adguard.home.arpa` and so on. The name is the Proxmox name, lowercased.
+
+```sh
+scripts/hosts.sh     # read-only: prints the table and writes dns/hosts.json
+```
+
+It asks the Proxmox API for the node and every guest and records the name,
+FQDN, IP, MAC, VMID and where the IP came from (`static` in Proxmox, `dhcp`
+for what a running guest has now, `agent` for a VM's guest agent, `none`
+for a stopped guest). Commit `dns/hosts.json`; the UniFi setup reads it:
+
+1. **Domain:** set the LAN network's Domain Name to `home.arpa`
+   (Settings > Networks > your LAN).
+2. **DHCP reservations:** for each `dhcp` host, give the client with that
+   MAC a fixed IP, so the address stops moving.
+3. **DNS records:** one A record per host, `fqdn` → `ip`, in UniFi's local
+   DNS records (where they live in the menus depends on your UniFi Network
+   version; recent versions keep them with the Policy Engine settings).
+
+AdGuard sends `*.home.arpa` and reverse lookups for the LAN to the gateway
+(`[/home.arpa/]192.168.1.1` and private reverse DNS). `app-config.yml`
+enforces that on every push, from `ansible/inventory/group_vars/all/dns.yml`,
+so the names work whether a device asks AdGuard or the gateway. Run
+`scripts/hosts.sh` again after adding a guest or changing an address.
