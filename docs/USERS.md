@@ -76,11 +76,10 @@ The fileserver already has a `philng` account, so its files and UID stay.
    add `philng` wherever `nas` is named (`valid users`, `write list`, and
    similar). For example, `valid users = nas` becomes
    `valid users = nas philng`.
-3. **Leave the files alone.** See who owns them with
-   `pct exec 100 -- ls -ln <share path>`. If the owner is `nas`, add
-   `force user = nas` to that share, so files keep being read and written as
-   nas and nothing gets re-owned. Skip this if a share already has a
-   `force user`.
+3. **Leave the files alone.** Nothing to do: every share already reads and
+   writes as the account that owns the files (`force user = nas`,
+   `force group = nas_shares`, from `host_vars/fileserver/share-owner.yml`),
+   so philng can write and nothing gets re-owned.
 4. **Push, and give philng its Bitwarden password in Samba:**
    ```sh
    cd ansible
@@ -93,8 +92,8 @@ The fileserver already has a `philng` account, so its files and UID stay.
    file, then make and delete one. Do the same on any other device that
    used nas, and save the new login there.
 6. **Remove nas** once everything works as philng. In smb.conf, take `nas`
-   out of the share lines, but leave `force user = nas`, which is the Linux
-   account and stays. In `samba.yml`, move nas to the removal list:
+   out of the share lines (`valid users` and similar). `force user = nas`
+   stays: it's the Linux account that owns the files. In `samba.yml`, move nas to the removal list:
    ```yaml
    samba_users:
      - philng

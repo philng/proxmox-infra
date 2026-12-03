@@ -125,10 +125,18 @@ What the push does:
   `samba_users_absent` in `samba.yml`. The push runs `smbpasswd -x` for it
   (the preview says "Would remove"). Only the Samba login goes; the Linux
   account and its files stay. It refuses while `smb.conf` still names the
-  user in `valid users`, `force user`, `write list` and similar.
+  user in `valid users`, `write list` and similar. `force user` doesn't count:
+  it names the Linux account the files belong to, which stays.
 - **Rotate a password:** set `credential_rotation = { "samba-<name>" = 1 }`
   in your tfvars, run `scripts/apply.sh`, then push with
   `-e samba_set_passwords=true`.
+- **Who owns the files:** `host_vars/fileserver/share-owner.yml` names the
+  Linux account and group (with their IDs) that own the shared files. Every
+  share gets `force user` and `force group` for them in the repo copy of
+  `smb.conf`, so whoever logs in (nas, philng, ...) reads and writes as that
+  account and nothing on disk is ever re-owned. A rebuilt container gets the
+  account and group created with the same IDs; an existing one with other
+  IDs stops the push. Leave a share out with `samba_share_owner_skip`.
 - Every replaced file is kept next to the original with a timestamp
   suffix, for example `/etc/samba/smb.conf.12345.2026-12-03@10:00:00~`.
 

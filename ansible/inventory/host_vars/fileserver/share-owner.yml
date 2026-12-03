@@ -1,0 +1,22 @@
+# Who the shared files belong to. Every share in smb.conf reads and writes
+# files as this Linux account and group, whoever logs in to Samba (nas,
+# philng, ...), so the files keep their owner and nothing is ever re-owned.
+# smb-normalize.yml adds `force user` / `force group` to each share in the
+# repo copy of smb.conf; review it with `git diff`.
+#
+# The IDs are the ones inside the container. app-config.yml creates the
+# account and group with these IDs when they're missing (a rebuilt
+# container), so the files on the host disks (owned by host ID 100000 + ID in
+# an unprivileged container) are theirs again. It never changes an existing
+# account's IDs: it stops instead.
+#
+# Remove this file (or set samba_share_owner: {}) to leave the shares' file
+# ownership to whoever logs in.
+samba_share_owner:
+  user: nas
+  uid: 1000
+  group: nas_shares
+  gid: 10000
+
+# Shares to leave alone (by name, as in smb.conf's [section] headers).
+samba_share_owner_skip: []

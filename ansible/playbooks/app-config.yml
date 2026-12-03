@@ -124,6 +124,57 @@
         smb_print_missing: "{{ smb_print_wanted | reject('in', smb_pairs) | list }}"
       when: (app_dir ~ '/smb.conf') is file
 
+    # --- Share owner (inventory/host_vars/fileserver/share-owner.yml) --------
+    # Create the account and group the shares write as, when missing (a
+    # rebuilt container), with the IDs that own the files on disk. An
+    # existing one with other IDs is never changed: stop instead.
+    - name: Read Linux groups
+      ansible.builtin.getent:
+        database: group
+      when: (samba_share_owner | default({})).user is defined
+
+    - name: Read Linux users for the share owner
+      ansible.builtin.getent:
+        database: passwd
+      when: (samba_share_owner | default({})).user is defined
+
+    - name: The share owner's IDs match the files on disk
+      ansible.builtin.assert:
+        that:
+          - >-
+            samba_share_owner.group not in ansible_facts.getent_group
+            or ansible_facts.getent_group[samba_share_owner.group][1] | int == samba_share_owner.gid | int
+          - >-
+            samba_share_owner.user not in ansible_facts.getent_passwd
+            or ansible_facts.getent_passwd[samba_share_owner.user][1] | int == samba_share_owner.uid | int
+        fail_msg: >-
+          The fileserver's {{ samba_share_owner.user }} account or {{ samba_share_owner.group }} group
+          has different IDs from host_vars/fileserver/share-owner.yml
+          (uid {{ samba_share_owner.uid }}, gid {{ samba_share_owner.gid }}). Nothing was changed.
+          Check with: pct exec <fileserver id> -- id {{ samba_share_owner.user }}, and fix share-owner.yml.
+        quiet: true
+      when: (samba_share_owner | default({})).user is defined
+
+    - name: Create the share owner's group if missing
+      ansible.builtin.group:
+        name: "{{ samba_share_owner.group }}"
+        gid: "{{ samba_share_owner.gid }}"
+      when:
+        - (samba_share_owner | default({})).user is defined
+        - samba_share_owner.group not in ansible_facts.getent_group
+
+    - name: Create the share owner's account if missing, in the share group
+      ansible.builtin.user:
+        name: "{{ samba_share_owner.user }}"
+        uid: "{{ samba_share_owner.uid }}"
+        groups: "{{ samba_share_owner.group }}"
+        append: true
+        shell: /usr/sbin/nologin
+        create_home: false
+      when:
+        - (samba_share_owner | default({})).user is defined
+        - samba_share_owner.user not in ansible_facts.getent_passwd
+
     - name: Samba smb.conf
       ansible.builtin.copy:
         src: "{{ app_dir }}/smb.conf"
@@ -254,13 +305,15 @@
         that: samba_absent_in_use | length == 0
         fail_msg: >-
           files/apps/{{ inventory_hostname }}/smb.conf still names
-          {{ samba_absent_in_use | join(', ') }} (valid users, force user, write list, ...).
+          {{ samba_absent_in_use | join(', ') }} (valid users, write list, ...).
           Take it out of smb.conf first, or a share could lose its only login.
         quiet: true
+      # force user / force group name the Linux account the files belong to
+      # (share-owner.yml), not a Samba login, so they don't count here.
       vars:
         smb_user_refs: >-
           {{ ((lookup('ansible.builtin.file', app_dir ~ '/smb.conf') if (app_dir ~ '/smb.conf') is file else '')
-              | regex_findall('(?im)^[ \t]*(?:valid users|force user|admin users|write list|read list|guest account)[ \t]*=[ \t]*(.*)$'))
+              | regex_findall('(?im)^[ \t]*(?:valid users|admin users|write list|read list|guest account)[ \t]*=[ \t]*(.*)$'))
              | map('regex_replace', '[,@+&]', ' ') | map('split') | flatten | map('lower') | list }}
         samba_absent_in_use: "{{ samba_absent | map('lower') | select('in', smb_user_refs) | list }}"
       when: samba_absent | length > 0

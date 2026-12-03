@@ -117,8 +117,12 @@ FQDN, IP, MAC, VMID and where the IP came from (`static` in Proxmox, `dhcp`
 for what a running guest has now, `agent` for a VM's guest agent, `none`
 for a stopped guest). Commit `dns/hosts.json`; the UniFi setup reads it:
 
-1. **Domain:** set the LAN network's Domain Name to `home.arpa`
-   (Settings > Networks > your LAN).
+1. **Domain:** set the Domain Name to `home.arpa` on every home network
+   (Settings > Networks > each network, the ones in
+   `group_vars/all/lan.yml`). A device on a network without it can't use the
+   short name (`smb://fileserver`); `fileserver.home.arpa` still works.
+   Bonjour names (`fileserver.local`) don't cross from one network to
+   another unless UniFi's Multicast DNS is on for both.
 2. **DHCP reservations:** for each `dhcp` host, give the client with that
    MAC a fixed IP, so the address stops moving.
 3. **DNS records:** one A record per host, `fqdn` → `ip`, in UniFi's local
