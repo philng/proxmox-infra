@@ -136,34 +136,65 @@
       ansible.builtin.getent:
         database: passwd
 
+    # Read-only, so it also runs under --check (otherwise every user looks new).
     - name: Read Samba users
       ansible.builtin.command: pdbedit -L
       register: samba_pdbedit
       changed_when: false
+      check_mode: false
 
     - name: Work out which users need what
       ansible.builtin.set_fact:
-        samba_existing: "{{ samba_pdbedit.stdout_lines | map('split', ':') | map('first') | list }}"
+        samba_existing: >-
+          {{ samba_pdbedit.stdout_lines | select('search', ':')
+             | map('split', ':') | map('first') | map('trim') | list }}
         samba_wanted: "{{ samba_users | default([]) }}"
         samba_missing_linux: "{{ samba_users | default([]) | reject('in', ansible_facts.getent_passwd.keys() | list) | list }}"
+
+    # Never (re)create users when Samba's user list looks empty or unreadable:
+    # that means this smb.conf points pdbedit at a different user database,
+    # and "adding" everyone would hand out new passwords.
+    - name: Stop if Samba's user list is empty but the repo lists users
+      ansible.builtin.assert:
+        that: samba_existing | length > 0 or samba_wanted | length == 0
+        fail_msg: >-
+          pdbedit -L lists no Samba users, but host_vars/fileserver/samba.yml lists
+          {{ samba_wanted | join(', ') }}. Nothing was changed for users. Check
+          pct exec <fileserver id> -- pdbedit -L and the "passdb backend" / "private dir"
+          lines in smb.conf. If the users really are new, run again with -e samba_allow_empty=true.
+        quiet: true
+      when: not (samba_allow_empty | default(false) | bool)
+
+    - name: Users that need a password set
+      ansible.builtin.set_fact:
+        samba_to_set: "{{ samba_wanted if samba_set_passwords | bool else samba_wanted | reject('in', samba_existing) | list }}"
+
+    - name: Users without a Bitwarden password
+      ansible.builtin.set_fact:
+        samba_no_secret: >-
+          {{ samba_to_set | reject('in', ((bitwarden_ids | default({})).samba | default({})).keys() | list) | list }}
+
+    - name: Mention users skipped for lack of a Bitwarden password
+      ansible.builtin.debug:
+        msg: >-
+          Skipped {{ samba_no_secret | join(', ') }}: no Bitwarden password yet.
+          Run scripts/apply.sh (it makes samba/<name>/password), then this playbook again.
+      when: samba_no_secret | length > 0
 
     - name: Create a login-less Linux account for new Samba users
       ansible.builtin.user:
         name: "{{ item }}"
         shell: /usr/sbin/nologin
         create_home: false
-      loop: "{{ samba_missing_linux }}"
+      loop: "{{ samba_missing_linux | select('in', samba_to_set) | reject('in', samba_no_secret) | list }}"
 
     - name: Set Samba passwords from Bitwarden
       ansible.builtin.command:
         cmd: smbpasswd -s -a {{ item | quote }}
         stdin: "{{ pw }}\n{{ pw }}"
       vars:
-        pw_id: "{{ ((bitwarden_ids | default({})).samba | default({}))[item].password | default('') }}"
-        pw: >-
-          {{ lookup('bitwarden.secrets.lookup', pw_id) if pw_id
-             else undef(hint='No Bitwarden password for Samba user ' ~ item ~ '. Run scripts/apply.sh first.') }}
-      loop: "{{ samba_wanted if samba_set_passwords | bool else samba_wanted | reject('in', samba_existing) | list }}"
+        pw: "{{ lookup('bitwarden.secrets.lookup', bitwarden_ids.samba[item].password) }}"
+      loop: "{{ samba_to_set | reject('in', samba_no_secret) | list }}"
       changed_when: true
       no_log: true
 
