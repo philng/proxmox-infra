@@ -58,6 +58,13 @@ read -r -p "Apply exactly this plan? [y/N] " ok
 if [[ "$ok" =~ ^[Yy]$ ]]; then
   tofu apply safe.tfplan
   rm -f safe.tfplan
+  ids="$repo/ansible/inventory/group_vars/all/bitwarden_ids.yml"
+  if [[ -f "$ids" ]]; then
+    echo "Ansible's secret IDs are in ansible/inventory/group_vars/all/bitwarden_ids.yml."
+  else
+    echo "WARNING: tofu didn't write ansible/inventory/group_vars/all/bitwarden_ids.yml." >&2
+    echo "         Playbooks that read Bitwarden secrets will fail until it exists." >&2
+  fi
 else
   echo "Not applied. The checked plan is in tofu/safe.tfplan."
 fi

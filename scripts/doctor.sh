@@ -230,7 +230,14 @@ if ((!only_tofu)); then
         fail "Ansible can't reach $h, or it has no python3" "cd ansible && VIA_LAN=$via_lan ansible $h -m raw -a 'command -v python3' -vvv; inside: apt install python3"
       fi
     done
-    [[ -f ansible/inventory/group_vars/all/bitwarden_ids.yml ]] || warn "bitwarden_ids.yml not generated yet (playbooks that read secrets need it)" "scripts/apply.sh once (tofu writes it)"
+    ids=ansible/inventory/group_vars/all/bitwarden_ids.yml
+    if [[ ! -f "$ids" ]]; then
+      warn "bitwarden_ids.yml not generated yet (users.yml, app-config.yml and rotate-credentials.yml need it)" "scripts/apply.sh once (tofu writes it)"
+    elif ! grep -q '^  admin_user:' "$ids"; then
+      warn "bitwarden_ids.yml has no admin_user password yet (users.yml needs it)" "scripts/apply.sh (makes user/<name>/password)"
+    else
+      ok "bitwarden_ids.yml has the secret IDs"
+    fi
   fi
 fi
 
