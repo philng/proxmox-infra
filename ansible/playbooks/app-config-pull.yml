@@ -1,0 +1,90 @@
+# Copy the live fileserver (Samba, NFS) and AdGuard Home configs into the repo
+# so they are versioned in git. Nothing on the guests changes.
+#   source scripts/load-secrets.sh && cd ansible
+#   VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml
+# Then review with `git diff ansible/files/apps` and commit.
+#
+# Secrets are never copied: Samba password hashes stay in the guest's passdb
+# (only usernames are listed), and AdGuard's user password hashes and TLS
+# private key are replaced with a placeholder. app-config.yml puts the live
+# values back when it pushes.
+
+- name: Pull fileserver config
+  hosts: fileserver
+  vars:
+    app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
+  tasks:
+    - name: Make the local folder
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+    - name: Fetch smb.conf and exports
+      ansible.builtin.fetch:
+        src: "{{ item }}"
+        dest: "{{ app_dir }}/{{ item | basename }}"
+        flat: true
+        fail_on_missing: false
+      loop:
+        - /etc/samba/smb.conf
+        - /etc/exports
+
+    - name: List Samba users (names only, no hashes)
+      ansible.builtin.command: pdbedit -L
+      register: samba_users
+      changed_when: false
+      failed_when: false
+
+    - name: Save the Samba user list
+      ansible.builtin.copy:
+        content: |
+          # Samba users on {{ inventory_hostname }} (from `pdbedit -L`).
+          # Reference only: add users in the guest with `smbpasswd -a NAME`.
+          {{ samba_users.stdout | default('') }}
+        dest: "{{ app_dir }}/samba-users.txt"
+        mode: "0644"
+      delegate_to: localhost
+      when: samba_users.rc == 0
+
+- name: Pull AdGuard Home config
+  hosts: adguard
+  vars:
+    app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
+    adguard_dir: /opt/AdGuardHome
+  tasks:
+    - name: Read AdGuardHome.yaml
+      ansible.builtin.slurp:
+        src: "{{ adguard_dir }}/AdGuardHome.yaml"
+      register: adguard_raw
+
+    - name: Strip password hashes and the TLS key
+      ansible.builtin.set_fact:
+        adguard_clean: >-
+          {{ live | combine({'users': live.users | default([])
+                 | map('combine', {'password': 'KEPT_FROM_LIVE'}) | list})
+             | combine(tls_clean) }}
+      vars:
+        live: "{{ adguard_raw.content | b64decode | from_yaml }}"
+        tls_clean: >-
+          {{ {'tls': live.tls | combine({'private_key': '', 'certificate_chain': ''})}
+             if live.tls is mapping else {} }}
+
+    - name: Make the local folder
+      ansible.builtin.file:
+        path: "{{ app_dir }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+
+    - name: Save AdGuardHome.yaml
+      ansible.builtin.copy:
+        content: |
+          # Pulled from {{ inventory_hostname }}:{{ adguard_dir }}/AdGuardHome.yaml
+          # Edit and push with playbooks/app-config.yml. Users and the TLS key
+          # are always kept from the live file.
+          {{ adguard_clean | to_nice_yaml(indent=2, sort_keys=false) }}
+        dest: "{{ app_dir }}/AdGuardHome.yaml"
+        mode: "0644"
+      delegate_to: localhost

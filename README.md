@@ -15,7 +15,7 @@ pools, datasets, disks or Proxmox storage entries. See
 
 ```
 scripts/   safety checks (plan check, pre-apply ZFS snapshot, guards)
-docs/      SAFETY.md
+docs/      SAFETY.md, APP-CONFIG.md (Samba, NFS, AdGuard configs)
 ```
 
 ## Tools
@@ -121,6 +121,21 @@ ansible-playbook playbooks/proxmox-host.yml --tags updates  # package upgrades
 ansible-playbook playbooks/rotate-credentials.yml           # on demand only
 ansible-playbook playbooks/tailscale.yml                    # join the tailnet
 ```
+
+## App configs (Samba, NFS, AdGuard)
+
+The fileserver's `smb.conf` and `exports` and AdGuard's `AdGuardHome.yaml`
+live in `ansible/files/apps/`. Pull the live files into git, edit them, then
+preview and push:
+
+```sh
+cd ansible
+VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml        # live -> repo, then commit
+VIA_LAN=1 ansible-playbook playbooks/app-config.yml --check --diff
+VIA_LAN=1 ansible-playbook playbooks/app-config.yml --diff      # validate, push, reload
+```
+
+See [docs/APP-CONFIG.md](docs/APP-CONFIG.md).
 
 The host baseline also enforces break-glass SSH: an exact list of root keys
 from `ansible/inventory/group_vars/proxmox/ssh.yml`, with key-only sshd on

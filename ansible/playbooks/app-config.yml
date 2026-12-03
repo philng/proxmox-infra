@@ -1,0 +1,94 @@
+# Push the configs in ansible/files/apps/<host>/ to the fileserver and AdGuard.
+# Always preview first; nothing changes with --check:
+#   source scripts/load-secrets.sh && cd ansible
+#   VIA_LAN=1 ansible-playbook playbooks/app-config.yml --check --diff
+#   VIA_LAN=1 ansible-playbook playbooks/app-config.yml --diff
+# Limit to one guest with  --limit fileserver  or  --limit adguard.
+#
+# Each file is validated in the guest before it replaces the live one
+# (testparm for Samba, AdGuardHome --check-config for AdGuard), the old file is
+# kept next to it as a timestamped backup, and the service is only reloaded
+# when something actually changed. A file missing from the repo is skipped.
+
+- name: Fileserver config (Samba, NFS)
+  hosts: fileserver
+  vars:
+    app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
+  handlers:
+    - name: Reload smbd
+      ansible.builtin.service:
+        name: smbd
+        state: reloaded
+
+    - name: Re-export NFS shares
+      ansible.builtin.command: exportfs -ra
+      changed_when: true
+  tasks:
+    - name: Samba smb.conf
+      ansible.builtin.copy:
+        src: "{{ app_dir }}/smb.conf"
+        dest: /etc/samba/smb.conf
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+        validate: testparm -s %s
+      when: (app_dir ~ '/smb.conf') is file
+      notify: Reload smbd
+
+    - name: NFS exports
+      ansible.builtin.copy:
+        src: "{{ app_dir }}/exports"
+        dest: /etc/exports
+        owner: root
+        group: root
+        mode: "0644"
+        backup: true
+      when: (app_dir ~ '/exports') is file
+      notify: Re-export NFS shares
+
+- name: AdGuard Home config
+  hosts: adguard
+  vars:
+    app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
+    adguard_dir: /opt/AdGuardHome
+    adguard_repo_file: "{{ app_dir }}/AdGuardHome.yaml"
+  handlers:
+    - name: Restart AdGuardHome
+      ansible.builtin.service:
+        name: AdGuardHome
+        state: restarted
+  tasks:
+    - name: Push AdGuardHome.yaml
+      when: adguard_repo_file is file
+      block:
+        - name: Read the live AdGuardHome.yaml
+          ansible.builtin.slurp:
+            src: "{{ adguard_dir }}/AdGuardHome.yaml"
+          register: adguard_raw
+
+        - name: Merge the repo file with the live users and TLS key
+          ansible.builtin.set_fact:
+            adguard_live: "{{ live }}"
+            adguard_desired: >-
+              {{ repo | combine({'users': live.users | default([])}) | combine(tls_keep) }}
+          vars:
+            live: "{{ adguard_raw.content | b64decode | from_yaml }}"
+            repo: "{{ lookup('ansible.builtin.file', adguard_repo_file) | from_yaml }}"
+            tls_keep: >-
+              {{ {'tls': repo.tls | combine({
+                    'private_key': (live.tls | default({})).private_key | default(''),
+                    'certificate_chain': (live.tls | default({})).certificate_chain | default('')})}
+                 if repo.tls is mapping else {} }}
+
+        # Only write when the settings differ, so formatting alone never
+        # triggers a restart.
+        - name: Write AdGuardHome.yaml
+          ansible.builtin.copy:
+            content: "{{ adguard_desired | to_nice_yaml(indent=2, sort_keys=false) }}"
+            dest: "{{ adguard_dir }}/AdGuardHome.yaml"
+            mode: "0600"
+            backup: true
+            validate: "{{ adguard_dir }}/AdGuardHome --check-config -c %s"
+          when: adguard_desired != adguard_live
+          notify: Restart AdGuardHome
