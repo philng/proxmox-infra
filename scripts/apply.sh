@@ -19,6 +19,22 @@ if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
   # shellcheck disable=SC1091
   source "$repo/scripts/load-secrets.sh"
 fi
+# Settings in .env (TF_VAR_haos_enabled and the like) win over whatever this
+# shell exported earlier, so a change made with scripts/env-set.sh or
+# setup-bitwarden.sh counts without opening a new terminal.
+if [[ -f "$repo/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$repo/.env"
+  set +a
+fi
+# Say which VMs are off, since an off VM is simply left out of the plan.
+for vm in haos:"Home Assistant OS" fedora:Fedora; do
+  var="TF_VAR_${vm%%:*}_enabled"
+  if [[ "${!var:-false}" != true ]]; then
+    echo "The ${vm#*:} VM is off ($var isn't true). To create it: scripts/env-set.sh $var true"
+  fi
+done
 # Preflight: stop early, with the fix, if anything tofu needs is missing.
 "$repo/scripts/doctor.sh" --tofu --quiet || exit 1
 # PVE_SSH from the environment, else from .env (scripts/setup-bitwarden.sh).
