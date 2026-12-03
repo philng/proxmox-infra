@@ -14,7 +14,7 @@ timezone {{ fedora_timezone }}
 
 network --device=link --bootproto=static --ip={{ fedora_ip }} --netmask={{ fedora_netmask }} --gateway={{ fedora_gateway }} --nameserver={{ fedora_nameservers | join(',') }} --hostname={{ fedora_hostname }} --activate
 
-# The VM's virtual disk only (the OEMDRV disk and the installer are read-only CDs).
+# The VM's main virtual disk (scsi0) only; sdb is this kickstart's OEMDRV disk.
 ignoredisk --only-use=sda
 zerombr
 clearpart --all --initlabel --disklabel=gpt

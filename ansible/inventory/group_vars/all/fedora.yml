@@ -4,8 +4,8 @@
 #
 # How it's built, with nothing typed by hand:
 #   1. vm-media.yml puts Fedora's network installer and a small kickstart
-#      disk (volume label OEMDRV, which the installer reads by itself) in
-#      the node's `local` ISO storage.
+#      image (volume label OEMDRV, which the installer reads by itself from
+#      any disk) in the node's `local` ISO storage.
 #   2. scripts/apply.sh creates the VM with both attached. It boots the
 #      installer, which installs fedora_image (your machine-setup server
 #      image) straight from the registry, makes your login with your GitHub
@@ -42,7 +42,9 @@ fedora_installer_mirror: https://download.fedoraproject.org/pub/fedora/linux/rel
 fedora_iso_storage: local
 fedora_iso_dir: /var/lib/vz/template/iso
 fedora_installer_iso: fedora-netinst.iso
-fedora_kickstart_iso: fedora-kickstart.iso
+# The kickstart image (ISO 9660, labelled OEMDRV). tofu imports it as a small
+# second disk; .img so Proxmox accepts it for import.
+fedora_kickstart_image: fedora-kickstart.img
 
 # machine-setup, run in the VM as your login (playbooks/fedora.yml).
 machine_setup_repo: https://github.com/philng/machine-setup.git

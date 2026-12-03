@@ -192,8 +192,9 @@ with [machine-setup](https://github.com/philng/machine-setup)'s server image
 (`ghcr.io/philng/machine-setup-sway:server`):
 
 1. `vm-media.yml` downloads Fedora's network installer (checked against
-   Fedora's CHECKSUM file) and builds a small kickstart disk labelled
-   `OEMDRV`, which the installer reads on its own. The kickstart installs the
+   Fedora's CHECKSUM file) and builds a small kickstart image labelled
+   `OEMDRV`, which tofu attaches as a second 1 GB disk and the installer
+   reads on its own. The kickstart installs the
    image straight from the registry, makes your login with your GitHub SSH
    keys, and holds no passwords.
 2. `apply.sh` creates the VM. It boots the installer, installs (10 to 20

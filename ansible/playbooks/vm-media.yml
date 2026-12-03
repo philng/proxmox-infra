@@ -18,7 +18,7 @@
   # Ansible logs in as root here, and Proxmox has no sudo, so no become.
   vars:
     fedora_installer_path: "{{ fedora_iso_dir }}/{{ fedora_installer_iso }}"
-    fedora_kickstart_path: "{{ fedora_iso_dir }}/{{ fedora_kickstart_iso }}"
+    fedora_kickstart_path: "{{ fedora_iso_dir }}/{{ fedora_kickstart_image }}"
     fedora_kickstart_dir: /var/lib/proxmox-infra/fedora-kickstart
   tasks:
     - name: Check whether the installer is already there

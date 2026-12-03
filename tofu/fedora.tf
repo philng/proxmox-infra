@@ -9,9 +9,9 @@
 # Settings live in ansible/inventory/group_vars/all/fedora.yml.
 #
 # On first boot the disk is empty, so it boots the installer (ide2), which
-# finds its kickstart on the OEMDRV disk (ide0), installs and reboots into
-# the disk. Both ISOs stay attached (Proxmox won't start a VM whose ISO is
-# gone), and the disk comes first in the boot order from then on.
+# finds its kickstart on the small OEMDRV disk (scsi1), installs onto scsi0
+# and reboots into it. The installer stays attached (Proxmox won't start a
+# VM whose ISO is gone); scsi0 comes first in the boot order from then on.
 
 locals {
   fedora = yamldecode(file("${path.module}/../ansible/inventory/group_vars/all/fedora.yml"))
@@ -73,15 +73,21 @@ resource "proxmox_virtual_environment_vm" "fedora" {
     iothread     = true
   }
 
+  # The kickstart, as a small disk imported from the image vm-media.yml
+  # built (the provider allows one CD-ROM, and the installer reads OEMDRV
+  # from any disk). The kickstart only lets the installer use scsi0.
+  disk {
+    datastore_id = var.vm_datastore
+    file_id      = "${local.fedora.fedora_iso_storage}:iso/${local.fedora.fedora_kickstart_image}"
+    file_format  = "raw"
+    interface    = "scsi1"
+    size         = 1
+  }
+
   # q35 only has ide0 and ide2.
   cdrom {
     interface = "ide2"
     file_id   = "${local.fedora.fedora_iso_storage}:iso/${local.fedora.fedora_installer_iso}"
-  }
-
-  cdrom {
-    interface = "ide0"
-    file_id   = "${local.fedora.fedora_iso_storage}:iso/${local.fedora.fedora_kickstart_iso}"
   }
 
   network_device {
