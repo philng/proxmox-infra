@@ -1,8 +1,8 @@
 # App configs: fileserver and AdGuard
 
-The fileserver is managed from this repo only: shares, NFS exports and
-Samba users all live in git, and Cockpit's web UI can be switched off.
-AdGuard keeps its own dashboard, and the repo records its settings.
+Both guests are managed from this repo. The fileserver's shares, NFS exports
+and Samba users live in git, and Cockpit's web UI can be switched off.
+AdGuard's settings live in git too; its dashboard is for logs and stats.
 
 Both playbooks reach the LXCs through the node with `pct`, so the guests
 need no SSH. Use `VIA_LAN=1` until the node is on Tailscale.
@@ -107,22 +107,35 @@ Commit once the push looks right.
 
 ## AdGuard
 
-AdGuard's dashboard stays the normal way to change it. The repo keeps a
-backup you can diff and restore.
+AdGuard is managed from the repo too: blocklists, upstream DNS, rewrites,
+clients and every other setting live in
+`ansible/files/apps/adguard/AdGuardHome.yaml`. Use the dashboard for the
+query log and stats; settings changed there are reset by the next push.
 
 ```sh
-VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml --limit adguard   # after UI changes, then commit
+# Once, to seed the repo from what's running now (then commit it):
+VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml --limit adguard
+
+# Every change: edit AdGuardHome.yaml, preview, push, commit.
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit adguard --check --diff
+VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit adguard --diff
 ```
 
-- The pull replaces user password hashes with `KEPT_FROM_LIVE` and blanks
-  the TLS key and certificate. The push always keeps the live values, so
-  web UI logins can't be managed from the repo.
-- The push merges, checks with `AdGuardHome --check-config`, and only writes
-  when a setting differs (formatting alone never counts). AdGuard then
-  restarts, so DNS drops for a second or two.
-- Pull before you push: the push puts back the repo's settings, so UI
-  changes since your last pull would be undone. `--check --diff` shows it.
+- **Login:** the dashboard password is `adguard/admin-password` in
+  Bitwarden, made by `scripts/apply.sh` (OpenTofu). The push writes its
+  bcrypt hash into the live file; neither the password nor the hash is in
+  git (the repo copy says `KEPT_FROM_LIVE`). The first push after
+  `scripts/apply.sh` changes the password to that one; the username stays
+  as it is unless you set `adguard_admin_user`. Read the password with
+  `bws secret list | jq -r '.[] | select(.key=="adguard/admin-password") .value'`.
+  Until the secret exists, the live login is left alone.
+- **TLS:** the private key and certificate stay in the live file only.
+- The push validates with `AdGuardHome --check-config`, writes only when a
+  setting differs (formatting alone never counts), keeps a timestamped
+  backup, and restarts AdGuard, so DNS drops for a second or two.
+- Changed something in the dashboard and want to keep it? Pull, review
+  `git diff`, commit. Otherwise the next push puts the repo's version back
+  (`--check --diff` shows exactly what).
 - If AdGuard lives somewhere other than `/opt/AdGuardHome`, add
   `-e adguard_dir=/path`.
 

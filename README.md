@@ -135,12 +135,13 @@ ansible-playbook playbooks/tailscale.yml                    # join the tailnet
 The fileserver is configured from this repo only: shares in
 `ansible/files/apps/fileserver/smb.conf`, NFS in `exports`, Samba users in
 `ansible/inventory/host_vars/fileserver/samba.yml` with passwords in
-Bitwarden. AdGuard keeps its dashboard, and the repo keeps a copy of its
-settings. Edit, preview, push:
+Bitwarden. AdGuard's settings live in `ansible/files/apps/adguard/` with
+its login in Bitwarden; the dashboard is for logs and stats. Edit, preview,
+push:
 
 ```sh
 cd ansible
-VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml        # first time, and after AdGuard UI changes
+VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml        # first time only: seeds the repo
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --check --diff
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --diff      # validate, push, reload
 ```
