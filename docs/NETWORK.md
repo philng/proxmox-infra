@@ -20,8 +20,8 @@ layers, each covering a different path:
 - Tailscale rejects any update that breaks the policy's `tests` block, which
   checks exactly these promises.
 
-Setup: create the OAuth client described in [TAILSCALE.md](TAILSCALE.md)
-(policy file, DNS and auth key scopes); `scripts/setup-bitwarden.sh` stores
+Setup: create the OAuth trust credential described in
+[TAILSCALE.md](TAILSCALE.md) (policy file, DNS and auth key scopes); `scripts/setup-bitwarden.sh` stores
 it in Bitwarden.
 Check that `tailscale_owner` (default `philng@github`) matches your login on
 the *Users* page.
