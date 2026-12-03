@@ -39,7 +39,8 @@ variable "homelab_ports" {
     "tcp:3000", # AdGuard setup UI
     "tcp:53",   # AdGuard DNS
     "udp:53",
-    "tcp:445", # fileserver (SMB)
+    "tcp:445",  # fileserver (SMB)
+    "tcp:2049", # fileserver (NFSv4)
   ]
 }
 

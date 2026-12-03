@@ -70,7 +70,7 @@ Works over the LAN; the node doesn't need to be on Tailscale yet.
 
 ```sh
 scripts/bootstrap.sh                          # LAN IP when asked
-source scripts/load-secrets.sh
+scripts/doctor.sh                             # read-only check of everything, with fixes
 scripts/adopt-guests.sh adguard fileserver    # import, state only
 # Tailscale: add tag:homelab, then an OAuth trust credential (docs/TAILSCALE.md)
 scripts/setup-bitwarden.sh                    # stores it
@@ -81,6 +81,12 @@ scripts/setup-bitwarden.sh --node pve.<tailnet>.ts.net   # switch .env to Tailsc
 
 Until that last step everything goes over the LAN; Ansible needs
 `VIA_LAN=1` until the node has joined.
+
+`scripts/doctor.sh` checks tools, `.env`, Bitwarden, the Proxmox API and
+token role, the node name, SSH, tofu's lock file, Tailscale and Ansible
+reachability, and prints the fix for anything that fails. It changes
+nothing. `adopt-guests.sh` and `apply.sh` run its tofu checks first, and
+they load the Bitwarden secrets themselves.
 
 ## Getting in
 
@@ -151,12 +157,14 @@ kernels and ZFS modules. Snapshot first and reboot afterwards.
 ## Home Assistant OS
 
 Defined in `tofu/haos.tf` (q35, UEFI, 2 cores, 4 GB RAM, 32 GB disk on
-`local-zfs`). Creating it takes two steps, because Proxmox can't unpack the
-`.xz` image itself:
+`local-zfs`). It's off until you turn it on, so no apply creates it by
+surprise. Proxmox can't unpack the `.xz` image itself, so:
 
 ```sh
 cd ansible && ansible-playbook playbooks/haos-image.yml   # image -> local:iso
-cd .. && scripts/apply.sh
+cd .. && scripts/token-role.sh guests                     # the read-only token can't create VMs
+echo 'TF_VAR_haos_enabled="true"' >> .env
+scripts/apply.sh
 ```
 
 This needs the `TofuGuests` token, not the read-only one

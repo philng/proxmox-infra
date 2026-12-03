@@ -6,7 +6,7 @@
 # scripts/check-guards.sh enforces this in CI.
 - name: Proxmox host baseline
   hosts: proxmox
-  become: true
+  # Ansible logs in as root here, and Proxmox has no sudo, so no become.
   handlers:
     - name: Handlers
       ansible.builtin.import_tasks: ../tasks/handlers.yml

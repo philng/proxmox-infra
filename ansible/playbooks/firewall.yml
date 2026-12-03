@@ -8,7 +8,7 @@
 # Tailscale traffic between guests is filtered by the tailnet policy instead.
 - name: Proxmox firewall
   hosts: proxmox
-  become: true
+  # Ansible logs in as root here, and Proxmox has no sudo, so no become.
   vars:
     fw_dir: /etc/pve/firewall
   tasks:

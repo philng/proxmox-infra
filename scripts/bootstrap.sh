@@ -91,7 +91,7 @@ fi
 
 # --- Done ------------------------------------------------------------------
 step "Versions"
-mise run doctor
+mise run versions
 
 echo
 echo "Setup complete."
