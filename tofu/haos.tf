@@ -24,9 +24,14 @@ variable "haos_vm_id" {
 }
 
 variable "vm_datastore" {
-  description = "Existing Proxmox storage for VM disks (your ZFS storage). Referenced by name only."
+  description = "Existing Proxmox storage for VM disks, on the node's local drives (where the containers live too). Never a ZFS storage: scripts/check-plan.sh refuses one."
   type        = string
-  default     = "local-zfs"
+  default     = "local-lvm"
+
+  validation {
+    condition     = !can(regex("(?i)zfs", var.vm_datastore))
+    error_message = "VM disks stay off ZFS. Use a storage on the local drives, e.g. local-lvm."
+  }
 }
 
 variable "vm_bridge" {

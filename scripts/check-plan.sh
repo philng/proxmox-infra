@@ -10,6 +10,7 @@
 #   - deletes or replaces anything (except rotating generated passwords/keys)
 #   - touches any storage resource (storage is never managed here)
 #   - changes the disks, EFI/TPM disks or mount points of an existing guest
+#   - puts a new or changed guest's disks on a ZFS storage (local drives only)
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -77,6 +78,41 @@ report "plan changes disks or mount points of an existing guest" '
   | select(($r.change.before[.] // null) != ($r.change.after[.] // null)
            or ($r.change.after_unknown[.] // false) != false)
   | "\($r.address): \(.)"'
+
+# Guest disks (new or changed guests) only on the local drives, never on a
+# ZFS storage. Asks the node what type each storage is; if it can't tell, it
+# refuses.
+stores=$(jq -r '.resource_changes[]?
+  | select(.type == "proxmox_virtual_environment_vm" or .type == "proxmox_virtual_environment_container")
+  | select(.change.actions | (index("create") or index("update")))
+  | (.change.after // {})
+  | [(.disk // [])[]?.datastore_id, (.efi_disk // [])[]?.datastore_id, (.tpm_state // [])[]?.datastore_id][]
+  | select(. != null and . != "")' <<<"$json" | sort -u)
+if [[ -n "$stores" ]]; then
+  pve_token=$(bws secret list --output json 2>/dev/null \
+    | jq -r '[.[] | select(.key == "proxmox/api-token")][0].value // empty')
+  curl_k=()
+  [[ "${PROXMOX_VE_INSECURE:-false}" == true ]] && curl_k=(-k)
+  while IFS= read -r st; do
+    st_type=""
+    if [[ -n "$pve_token" && -n "${PROXMOX_VE_ENDPOINT:-}" ]]; then
+      st_type=$(curl -fsS --connect-timeout 5 ${curl_k[@]+"${curl_k[@]}"} \
+        -H "Authorization: PVEAPIToken=$pve_token" \
+        "${PROXMOX_VE_ENDPOINT%/}/api2/json/nodes/${TF_VAR_node_name:-pve}/storage/$st/status" 2>/dev/null \
+        | jq -r '.data.type // empty' 2>/dev/null || true)
+    fi
+    if [[ -z "$st_type" ]]; then
+      echo "BLOCKED: couldn't ask the node what kind of storage \"$st\" is, so guest disks can't go there" >&2
+      fail=1
+    elif [[ "$st_type" == zfs* || "$st" =~ [Zz][Ff][Ss] ]]; then
+      echo "BLOCKED: a guest disk would go on \"$st\" ($st_type). Guest disks stay off ZFS; use local-lvm." >&2
+      fail=1
+    else
+      echo "Guest disks go on $st ($st_type), not ZFS."
+    fi
+  done <<<"$stores"
+  unset pve_token
+fi
 
 if (( fail )); then
   rm -f "$plan"

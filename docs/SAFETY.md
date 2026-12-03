@@ -1,8 +1,10 @@
 # Keeping the ZFS pools safe
 
-The pools hold the data that matters. This repo is built so that nothing in
-it can modify or destroy them, and so that a mistake in the guest code gets
-caught before it reaches the node.
+The pools hold the data that matters. **Project rule: nothing on ZFS
+changes.** Nothing in this repo writes to a pool: no pool, dataset or
+snapshot changes, and no guest disk or install media goes on ZFS (guest
+disks are on `local-lvm`, media on `local`, both on the local drives). A
+mistake in the guest code gets caught before it reaches the node.
 
 ## What this repo never touches
 
@@ -28,7 +30,7 @@ every PR (GitHub Actions).
 | `prevent_destroy` on every guest | Any plan that deletes or replaces a guest (and with it, its volumes). |
 | `ignore_changes` on disks and mount points | Disk resizes, moves and detaches. |
 | `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. |
-| `scripts/pre-apply.sh` | Takes a recursive snapshot of every pool before guests change (a snapshot, not a backup). |
+| Guest disks on the local drives only | `vm_datastore` (VMs) and `lxc_rootfs_storage` (containers) are `local-lvm`. CI refuses a storage named like ZFS, and `scripts/check-plan.sh` asks the node each new or changed guest disk's storage type and refuses ZFS. |
 | CI and pre-commit | Code that drops a guard, adds storage resources, or lets Ansible touch storage. |
 
 ## API token
@@ -90,8 +92,7 @@ create it.
 
 ## Before any apply that changes real guests
 
-One command does all three steps below, and only takes the snapshot when
-the plan touches guests:
+One command does both steps below:
 
 ```sh
 scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
@@ -99,35 +100,19 @@ scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
 
 By hand:
 
-1. **Snapshot:**
-   ```sh
-   scripts/pre-apply.sh   # PVE_SSH comes from .env
-   ```
-   Runs `zfs snapshot -r <pool>@pre-tofu-<timestamp>` for every pool.
-2. **Plan and check:**
+1. **Plan and check:**
    ```sh
    scripts/check-plan.sh
    ```
-   It refuses any delete, replace, storage change, or disk/mount point change.
-3. **Apply exactly the checked plan:**
+   It refuses any delete, replace, storage change, disk/mount point change,
+   or a new or changed guest disk on a ZFS storage.
+2. **Apply exactly the checked plan:**
    ```sh
    cd tofu && tofu apply safe.tfplan
    ```
    Never run a bare `tofu apply`. It makes a new plan that hasn't been checked.
 
-## If something goes wrong
-
-```sh
-# See the snapshots
-zfs list -t snapshot -o name,creation | grep pre-tofu
-
-# Roll a single dataset back (destroys changes made after the snapshot)
-zfs rollback <pool>/<dataset>@pre-tofu-<timestamp>
-
-```
-
-Snapshots hold on to deleted blocks, so remove old ones once you're happy:
-
-```sh
-zfs destroy -r <pool>@pre-tofu-<timestamp>
-```
+**Project rule: nothing on ZFS changes, not even a snapshot.** This repo
+used to snapshot every pool before an apply; that's gone, because a snapshot
+is a write to the pool. Your real safety net for the guests is a vzdump/PBS
+backup, and for the pools your own backups, both outside this repo.

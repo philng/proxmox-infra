@@ -14,10 +14,11 @@ ansible/   Proxmox host baseline and guest-level basics
 
 **Storage is off limits.** This repo never creates, changes or destroys ZFS
 pools, datasets, disks or Proxmox storage entries. See
-[docs/SAFETY.md](docs/SAFETY.md) for the guardrails and the pre-apply routine.
+[docs/SAFETY.md](docs/SAFETY.md) for the guardrails. Nothing here writes to ZFS, not even
+snapshots: guest disks go on `local-lvm` and media on `local`.
 
 ```
-scripts/   setup, safety checks (plan check, pre-apply ZFS snapshot, guards)
+scripts/   setup, safety checks (plan check, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
 docs/      SAFETY.md, APP-CONFIG.md (Samba, NFS, AdGuard configs), USERS.md (your login)
 ```
@@ -125,7 +126,7 @@ The key rules (the script enforces both):
 
 ```sh
 source scripts/load-secrets.sh              # Bitwarden -> env
-scripts/apply.sh                            # plan check, ZFS snapshot, confirm, apply
+scripts/apply.sh                            # plan check, confirm, apply (never touches ZFS)
 
 cd ansible
 ansible-playbook playbooks/proxmox-host.yml                 # repos, baseline
@@ -181,7 +182,7 @@ cd ansible && VIA_LAN=1 ansible-playbook playbooks/fedora.yml     # finishes Fed
 ```
 
 **Home Assistant OS** (`tofu/haos.tf`): VM 110, q35, UEFI, 2 cores, 4 GB
-RAM, 32 GB disk on `local-zfs`. Proxmox can't unpack HAOS's `.xz` image, so
+RAM, 32 GB disk on `local-lvm` (the local drives; nothing goes on ZFS). Proxmox can't unpack HAOS's `.xz` image, so
 `vm-media.yml` (via `haos-image.yml`) does, and tofu imports it over the
 provider's root SSH connection to the node. The version in
 `ansible/inventory/group_vars/proxmox/haos.yml` only matters for the first
@@ -190,7 +191,7 @@ owner password tofu put in Bitwarden (`haos/owner-password`).
 
 **Fedora server** (`tofu/fedora.tf`, settings in
 `ansible/inventory/group_vars/all/fedora.yml`): VM 111, 4 cores, 8 GB RAM,
-64 GB disk, fixed MAC, static IP 192.168.1.22. It's installed unattended
+64 GB disk on `local-lvm`, fixed MAC, static IP 192.168.1.22. It's installed unattended
 with [machine-setup](https://github.com/philng/machine-setup)'s server image
 (`ghcr.io/philng/machine-setup-sway:server`):
 

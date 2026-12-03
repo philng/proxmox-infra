@@ -9,8 +9,8 @@
 # 1. scripts/check-plan.sh: plans and refuses deletes, replaces, storage and
 #    disk changes. Stops here if there's nothing to do.
 # 2. Shows the summary (and, for guests, each setting that changes) and asks.
-# 3. On yes: scripts/pre-apply.sh, only if the plan changes Proxmox guests
-#    (a ZFS snapshot of every pool), then applies exactly that plan.
+# 3. On yes: applies exactly that plan. Nothing here writes to ZFS, not even
+#    a snapshot (project rule: nothing on ZFS changes).
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -85,27 +85,9 @@ if [[ -n "$guest_diff" ]]; then
   echo "$guest_diff"
 fi
 
-# Guest changes that reach Proxmox. Filling in vm_id in state (null -> the
-# guest's own ID, e.g. after an import) is bookkeeping only: no snapshot.
-guests_change=$(jq -r '[.resource_changes[]?
-  | select(.type | test("^proxmox_virtual_environment_(vm|container)$"))
-  | select(.change.actions != ["no-op"] and .change.actions != ["read"])
-  | select(
-      (.change.actions == ["update"])
-      and ([ (.change.before // {}) as $b | (.change.after // {}) as $a
-             | (($b | keys) + ($a | keys)) | unique[] | select($b[.] != $a[.]) ] == ["vm_id"])
-      and (.change.before.vm_id == null)
-      and ((.change.after.vm_id | tostring) == (.change.before.id // ""))
-      | not)
-  ] | length' <<<"$json")
 echo
-((guests_change)) && echo "Answering y first takes a ZFS snapshot of every pool (a rollback point), then applies."
 read -r -p "Apply exactly this plan? [y/N] " ok
 if [[ "$ok" =~ ^[Yy]$ ]]; then
-  if ((guests_change)); then
-    echo "Taking a ZFS snapshot before changing guests."
-    "$repo/scripts/pre-apply.sh"
-  fi
   approved="$changes"
   log=$(mktemp)
   trap 'rm -f "$log"' EXIT

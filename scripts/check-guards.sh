@@ -3,6 +3,10 @@
 #   1. Every guest resource has prevent_destroy = true.
 #   2. No storage resources are defined in tofu.
 #   3. Ansible never touches ZFS, disks, partitions or mounts.
+#   4. No guest storage in tofu or Ansible names a ZFS storage (guest disks
+#      and rootfs go on the local drives, e.g. local-lvm).
+#   5. No script writes to ZFS (zfs/zpool create, destroy, snapshot, rollback,
+#      set, ...): nothing on ZFS changes, not even a snapshot.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,6 +42,24 @@ pattern='(\bzpool\b|\bzfs\b|community\.general\.(zfs|zpool|parted|filesystem|lvg
 if grep -rnEi --include='*.yml' --include='*.yaml' "$pattern" ansible \
      | grep -vE '^[^:]+:[0-9]+:\s*#'; then
   echo "BLOCKED: Ansible must not manage ZFS, disks, partitions or mounts" >&2
+  fail=1
+fi
+
+# 4. Guest storage never names a ZFS storage.
+zfs_store=$( { grep -nEi '(datastore_id|default)[[:space:]]*=[[:space:]]*"[^"]*zfs' tofu/*.tf 2>/dev/null || true
+  grep -rnEi --include='*.yml' '^[[:space:]]*[a-z_]*(storage|datastore)[a-z_]*:[[:space:]]*["'"'"']?[^#]*zfs' ansible 2>/dev/null || true; } )
+if [[ -n "$zfs_store" ]]; then
+  echo "BLOCKED: guest storage must be on the local drives, not ZFS:" >&2
+  while IFS= read -r l; do echo "  - $l" >&2; done <<<"$zfs_store"
+  fail=1
+fi
+
+# 5. Scripts never write to ZFS.
+zfs_write=$(grep -nE '\b(zfs|zpool)[[:space:]]+(create|destroy|snapshot|rollback|set|inherit|rename|promote|clone|send|receive|recv|mount|unmount|add|remove|attach|detach|replace|import|export|upgrade|labelclear|split|online|offline|clear|scrub|trim|initialize)\b' scripts/*.sh \
+  | grep -vE '^scripts/check-guards\.sh:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+if [[ -n "$zfs_write" ]]; then
+  echo "BLOCKED: nothing on ZFS may change (project rule), not even a snapshot:" >&2
+  while IFS= read -r l; do echo "  - $l" >&2; done <<<"$zfs_write"
   fail=1
 fi
 
