@@ -23,6 +23,8 @@
     fedora_installer_path: "{{ fedora_iso_dir }}/{{ fedora_installer_iso }}"
     fedora_kickstart_path: "{{ fedora_iso_dir }}/{{ fedora_kickstart_image }}"
     fedora_kickstart_dir: /var/lib/proxmox-infra/fedora-kickstart
+    fedora_netinst_re: 'Fedora-Everything-netinst-x86_64-[0-9][^"<>/ ]*?\.iso'
+    fedora_checksum_re: 'Fedora-Everything-[0-9][^"<>/ ]*?-CHECKSUM'
   tasks:
     - name: Skip Fedora when it's turned off
       ansible.builtin.meta: end_host
@@ -64,14 +66,14 @@
         - name: Pick the newest release with a network installer
           ansible.builtin.set_fact:
             fedora_release: "{{ fedora_found[0].item | default('') }}"
-            fedora_iso_name: "{{ fedora_found[0].content | default('') | regex_findall('(Fedora-Everything-netinst-x86_64-[0-9][^\"<>/ ]*?\\.iso)') | first | default('') }}"
-            fedora_checksum_name: "{{ fedora_found[0].content | default('') | regex_findall('(Fedora-Everything-[0-9][^\"<>/ ]*?-CHECKSUM)') | first | default('') }}"
+            fedora_iso_name: "{{ fedora_found[0].content | default('') | regex_findall('(' ~ fedora_netinst_re ~ ')') | first | default('') }}"
+            fedora_checksum_name: "{{ fedora_found[0].content | default('') | regex_findall('(' ~ fedora_checksum_re ~ ')') | first | default('') }}"
           vars:
             fedora_found: >-
               {{ fedora_iso_indexes.results
                  | selectattr('content', 'defined')
-                 | selectattr('content', 'search', 'Fedora-Everything-netinst-x86_64-[0-9][^"<>/ ]*?\.iso')
-                 | selectattr('content', 'search', 'Fedora-Everything-[0-9][^"<>/ ]*?-CHECKSUM')
+                 | selectattr('content', 'search', fedora_netinst_re)
+                 | selectattr('content', 'search', fedora_checksum_re)
                  | list }}
 
         - name: Both must be listed
