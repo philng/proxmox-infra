@@ -31,11 +31,11 @@ report() { # $1 = heading, $2 = jq filter producing lines
   fi
 }
 
-# Generated values (passwords, SSH keys, the local IDs file) are replaced on
-# purpose when you rotate credentials. They live only in state and Bitwarden.
+# Generated values (passwords, SSH keys, the local IDs file, the tailnet auth
+# key once it expires) are replaced on purpose when you rotate credentials. They live only in state and Bitwarden.
 report "plan deletes or replaces resources" '
   .resource_changes[]? | select(.change.actions | index("delete"))
-  | select(((.type | test("^(random_password|tls_private_key|local_file)$"))
+  | select(((.type | test("^(random_password|tls_private_key|local_file|tailscale_tailnet_key)$"))
             and (.change.actions | index("create"))) | not)
   | "\(.address) (\(.change.actions | join(" -> ")))"'
 

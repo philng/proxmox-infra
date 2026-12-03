@@ -16,20 +16,27 @@ keeps listening on the LAN with key-only logins.
 
 ## One-time setup in the Tailscale admin console
 
-1. **Turn on MagicDNS** (*DNS* page) and note your tailnet name, e.g.
-   `tail1234.ts.net`. Put it in
-   `ansible/inventory/group_vars/all/tailscale.yml` (`tailscale_tailnet`) and
-   in `.env` (`PROXMOX_VE_ENDPOINT`).
-2. **Tag and SSH rules are managed in code** (`tofu/tailscale.tf`, see
-   [NETWORK.md](NETWORK.md)). Create the OAuth client described there so
-   tofu can write the policy, and apply it before joining machines. Joining
-   with `tag:homelab` needs the tag to exist first.
-3. **Create an auth key** (*Settings → Keys → Generate auth key*):
-   reusable, pre-approved, tagged `tag:homelab`. Machines with a tag don't
-   have key expiry, and the auth key is only needed to join, so it can expire
-   later without breaking anything.
-4. **Store it in Bitwarden** as `tailscale/auth-key` in the `proxmox-infra`
-   project, then re-run `tofu apply` so Ansible learns its ID.
+Only one thing is manual: the OAuth client tofu uses. Everything else (the
+policy, MagicDNS, the `tag:homelab` auth key) is made by tofu.
+
+1. *Settings → OAuth clients → Generate OAuth client* with these scopes:
+   - **Policy file**: write
+   - **DNS**: write
+   - **Auth keys**: write, with tag `tag:homelab`
+2. `scripts/setup-bitwarden.sh` asks for the client ID and secret and stores
+   them in Bitwarden. It also reads your tailnet name from the Tailscale app
+   on your computer and writes it to
+   `ansible/inventory/group_vars/all/tailscale.yml` (commit that) and the
+   Proxmox URL in `.env`.
+3. Apply tofu (`scripts/check-plan.sh` then `tofu apply safe.tfplan`). The
+   policy is created first, then MagicDNS is turned on and a reusable,
+   pre-approved `tag:homelab` auth key is stored in Bitwarden as
+   `tailscale/auth-key`. The key lasts 90 days. Tagged machines never
+   expire, and the next apply after the key expires makes a new one.
+
+If you'd rather keep the client to the policy scope only, set
+`tailscale_manage_keys_and_dns = false`, turn on MagicDNS yourself, and store
+an auth key as `tailscale/auth-key` by hand.
 
 ## Joining the machines
 

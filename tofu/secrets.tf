@@ -4,13 +4,14 @@
 # Created by hand once (docs/BITWARDEN.md):
 #   proxmox/api-token        user@realm!token=uuid for the bpg provider
 #   tofu/state-passphrase    encrypts state (read by scripts/load-secrets.sh)
-#   tailscale/auth-key       joins machines to the tailnet (Ansible)
 #   tailscale/oauth-client-id, tailscale/oauth-client-secret
 #                            manage the tailnet policy (tailscale.tf)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key
 #   pve/root-password, haos/owner-password
+# Created by tofu (tailscale.tf):
+#   tailscale/auth-key       joins machines to the tailnet (Ansible)
 
 variable "bitwarden_project" {
   description = "Name of the Bitwarden Secrets Manager project that holds this repo's secrets"
@@ -24,7 +25,9 @@ data "bitwarden-secrets_list_secrets" "all" {}
 locals {
   bw_project_ids = [for p in data.bitwarden-secrets_projects.all.projects : p.id if p.name == var.bitwarden_project]
   bw_project_id  = one(local.bw_project_ids)
-  bw_secret_ids  = { for s in data.bitwarden-secrets_list_secrets.all.secrets : s.key => s.id }
+  # Tolerates duplicate keys (first one wins) instead of failing the plan.
+  bw_secret_id_lists = { for s in data.bitwarden-secrets_list_secrets.all.secrets : s.key => s.id... }
+  bw_secret_ids      = { for k, ids in local.bw_secret_id_lists : k => ids[0] }
 }
 
 check "bitwarden_project_exists" {

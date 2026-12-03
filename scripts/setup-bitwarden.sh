@@ -15,7 +15,9 @@
 #   - generates tofu/state-passphrase
 #   - stores proxmox/api-token: creates the read-only Proxmox token over SSH
 #     if PVE_SSH is set (e.g. PVE_SSH=root@pve), otherwise asks you to paste it
-#   - asks for the Tailscale secrets (Enter skips one; re-run to add it later)
+#   - asks for the Tailscale OAuth client (Enter skips; re-run to add it later)
+#   - fills in your tailnet name from the Tailscale app on this computer
+#     (ansible/inventory/group_vars/all/tailscale.yml and the Proxmox URL)
 set -euo pipefail
 
 eu=0
@@ -102,11 +104,27 @@ bws project list --output json >/dev/null 2>&1 \
   || die "Bitwarden rejected the access token (wrong token, or EU account without --eu)"
 step "Access token works"
 
-# --- Proxmox endpoint (not secret) ----------------------------------------
+# --- Tailnet name and Proxmox endpoint (not secret) ------------------------
+ts_cli=$(command -v tailscale || true)
+mac_cli=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+[[ -z "$ts_cli" && -x "$mac_cli" ]] && ts_cli=$mac_cli
+suffix=""
+if [[ -n "$ts_cli" ]]; then
+  suffix=$("$ts_cli" status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty' || true)
+fi
+ts_vars="$repo/ansible/inventory/group_vars/all/tailscale.yml"
+if [[ -n "$suffix" ]] && grep -q '^tailscale_tailnet: tail0000.ts.net' "$ts_vars"; then
+  sed -i.bak "s/^tailscale_tailnet: tail0000.ts.net/tailscale_tailnet: $suffix/" "$ts_vars" && rm -f "$ts_vars.bak"
+  step "Tailnet is $suffix (saved to group_vars/all/tailscale.yml; commit it)"
+fi
+
 endpoint=$(env_get PROXMOX_VE_ENDPOINT)
 if [[ -z "$endpoint" || "$endpoint" == *tail0000* ]]; then
   step "Proxmox address"
-  read -r -p "Proxmox API URL, e.g. https://pve.<tailnet>.ts.net:8006/ : " endpoint </dev/tty
+  default=""
+  [[ -n "$suffix" ]] && default="https://pve.$suffix:8006/"
+  read -r -p "Proxmox API URL [${default:-e.g. https://pve.<tailnet>.ts.net:8006/}]: " endpoint </dev/tty
+  endpoint=${endpoint:-$default}
   [[ "$endpoint" == https://* ]] || die "expected an https:// URL"
   env_set PROXMOX_VE_ENDPOINT "$endpoint"
 fi
@@ -199,12 +217,12 @@ ts() { # key prompt note
   v=$(ask_secret "$2 (Enter to skip)")
   if [[ -n "$v" ]]; then put "$1" "$v" "$3"; else echo "    Skipped. Re-run this script to add it."; fi
 }
-ts tailscale/oauth-client-id "Tailscale OAuth client ID (docs/NETWORK.md)" \
-  "Tailscale OAuth client (policy_file scope) for tofu/tailscale.tf."
+# Scopes: policy_file, dns, auth_keys (tag:homelab). See docs/TAILSCALE.md.
+ts tailscale/oauth-client-id "Tailscale OAuth client ID (docs/TAILSCALE.md)" \
+  "Tailscale OAuth client (policy_file, dns, auth_keys) for tofu/tailscale.tf."
 ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
-  "Tailscale OAuth client (policy_file scope) for tofu/tailscale.tf."
-ts tailscale/auth-key "Tailscale auth key (docs/TAILSCALE.md)" \
-  "Joins machines to the tailnet (ansible/playbooks/tailscale.yml)."
+  "Tailscale OAuth client (policy_file, dns, auth_keys) for tofu/tailscale.tf."
+# tailscale/auth-key is created by tofu (tofu/tailscale.tf).
 
 # --- Summary ---------------------------------------------------------------
 existing=$(bws secret list "$project_id" --output json | jq -r '.[].key')
