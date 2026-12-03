@@ -18,6 +18,28 @@ scripts/   safety checks (plan check, pre-apply backup + snapshot, guards)
 docs/      SAFETY.md
 ```
 
+## Tools
+
+Every tool this repo needs (OpenTofu, jq, the `bws` CLI, Python, Ansible,
+pre-commit and the Ansible collections) is pinned in `mise.toml` and
+installed per repo, so nothing on your system changes.
+
+1. Install [mise](https://mise.jdx.dev), a single binary: `brew install mise`
+   (macOS) or `curl https://mise.run | sh` (Linux/macOS, puts it in
+   `~/.local/bin`).
+2. Hook it into your shell, so the tools are on PATH only inside this repo:
+   `echo 'eval "$(mise activate zsh)"' >> ~/.zshrc` (use `bash` and
+   `~/.bashrc` for bash), then open a new terminal.
+3. In the repo:
+   ```sh
+   mise trust && mise install   # tofu, jq, bws, Python
+   mise run setup               # Ansible, pre-commit, collections -> .venv/, .ansible/
+   mise run doctor              # prints the versions in use
+   ```
+
+To remove it all: delete `.venv/` and `.ansible/`, and run `mise prune`.
+Without the shell hook, prefix commands with `mise exec --`.
+
 ## One-time setup
 
 1. **Read-only API token.** On the node:
@@ -34,8 +56,8 @@ docs/      SAFETY.md
    `proxmox/api-token`. `.env` holds only the Bitwarden access token.
 3. `source scripts/load-secrets.sh`, then `cd tofu && tofu init`, and commit
    `tofu/.terraform.lock.hcl`.
-4. `pip install pre-commit && pre-commit install` (needs `tofu` and `jq`).
-   This blocks commits that contain secrets (gitleaks, private keys, `.env`,
+4. `mise run setup` (see [Tools](#tools)) installs the pre-commit hooks.
+   They block commits that contain secrets (gitleaks, private keys, `.env`,
    state).
 
 ## Getting in

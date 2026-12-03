@@ -1,0 +1,41 @@
+# Per-repo toolchain. Everything installs under mise's own data directory
+# (~/.local/share/mise) and .venv/ in this repo, and is only on PATH while
+# you're inside this directory. Your system tofu, jq, Python and Ansible are
+# never touched.
+#
+#   mise trust && mise install && mise run setup     # once
+#   mise run doctor                                  # check versions
+#
+# See "Tools" in README.md for installing mise itself.
+
+[tools]
+opentofu = "1.10.7" # keep in step with .github/workflows/checks.yml
+jq = "1.8.1"
+python = "3.12" # for Ansible and pre-commit, in .venv
+"aqua:bitwarden/sdk-sm" = "1.0.0" # the bws CLI
+
+[env]
+# Python packages go into .venv in this repo, never into your system Python.
+_.python.venv = { path = ".venv", create = true }
+# Ansible collections stay in the repo too.
+ANSIBLE_COLLECTIONS_PATH = "{{config_root}}/.ansible/collections"
+
+[tasks.setup]
+description = "Install Ansible, pre-commit and the Ansible collections into this repo"
+run = [
+  "python -m pip install -q --upgrade pip",
+  "python -m pip install -q -r ansible/requirements.txt pre-commit",
+  "ansible-galaxy collection install -r ansible/requirements.yml -p .ansible/collections",
+  "pre-commit install",
+]
+
+[tasks.doctor]
+description = "Show which tool versions this repo uses"
+run = [
+  "tofu version | head -1",
+  "jq --version",
+  "bws --version",
+  "python --version",
+  "ansible --version | head -1",
+  "pre-commit --version",
+]
