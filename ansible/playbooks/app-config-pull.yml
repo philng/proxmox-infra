@@ -31,6 +31,22 @@
         - /etc/samba/smb.conf
         - /etc/exports
 
+    # Cockpit's File Sharing page keeps shares in the Samba registry
+    # (smb.conf has `include = registry`), not in smb.conf itself.
+    - name: Read Samba registry shares
+      ansible.builtin.command: net conf list
+      register: samba_registry
+      changed_when: false
+      failed_when: false
+
+    - name: Save registry shares
+      ansible.builtin.copy:
+        content: "{{ samba_registry.stdout }}\n"
+        dest: "{{ app_dir }}/samba-registry.conf"
+        mode: "0644"
+      delegate_to: localhost
+      when: samba_registry.rc == 0 and samba_registry.stdout | trim | length > 0
+
     - name: List Samba users (names only, no hashes)
       ansible.builtin.command: pdbedit -L
       register: samba_users

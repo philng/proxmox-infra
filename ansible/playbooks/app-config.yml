@@ -15,6 +15,12 @@
   vars:
     app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
   handlers:
+    # Handlers run in this order: import first, then reload.
+    - name: Import registry shares
+      ansible.builtin.command: net conf import /etc/samba/registry-from-repo.conf
+      changed_when: true
+      notify: Reload smbd
+
     - name: Reload smbd
       ansible.builtin.service:
         name: smbd
@@ -35,6 +41,33 @@
         validate: testparm -s %s
       when: (app_dir ~ '/smb.conf') is file
       notify: Reload smbd
+
+    # Shares made in Cockpit's File Sharing page live in the Samba registry.
+    # Compare the live registry with the repo; only import when they differ.
+    - name: Push Samba registry shares
+      when: (app_dir ~ '/samba-registry.conf') is file
+      block:
+        - name: Read live registry shares
+          ansible.builtin.command: net conf list
+          register: samba_registry
+          changed_when: false
+
+        # Stage the live registry so the next task's --diff shows live vs repo.
+        - name: Stage live registry for the diff
+          ansible.builtin.copy:
+            content: "{{ samba_registry.stdout }}\n"
+            dest: /etc/samba/registry-from-repo.conf
+            mode: "0644"
+          changed_when: false
+          check_mode: false
+
+        - name: Stage repo registry (validated by testparm)
+          ansible.builtin.copy:
+            src: "{{ app_dir }}/samba-registry.conf"
+            dest: /etc/samba/registry-from-repo.conf
+            mode: "0644"
+            validate: testparm -s %s
+          notify: Import registry shares
 
     - name: NFS exports
       ansible.builtin.copy:
