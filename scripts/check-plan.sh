@@ -19,6 +19,13 @@ if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
   # shellcheck disable=SC1091
   source "$repo/scripts/load-secrets.sh"
 fi
+# Settings in .env (e.g. TF_VAR_haos_enabled) win over this shell's older exports.
+if [[ -f "$repo/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source "$repo/.env"
+  set +a
+fi
 cd "$here/../tofu"
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 
