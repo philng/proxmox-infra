@@ -28,7 +28,7 @@ variable "tailscale_manage_keys_and_dns" {
 }
 
 variable "homelab_ports" {
-  description = "Ports you can reach on tag:homelab machines"
+  description = "Ports you can reach on tag:homelab machines. File sharing (SMB, NFS) is LAN-only and refused here."
   type        = list(string)
   default = [
     "tcp:22",   # SSH / Tailscale SSH
@@ -39,9 +39,13 @@ variable "homelab_ports" {
     "tcp:3000", # AdGuard setup UI
     "tcp:53",   # AdGuard DNS
     "udp:53",
-    "tcp:445",  # fileserver (SMB)
-    "tcp:2049", # fileserver (NFSv4)
+    # No SMB (139, 445) or NFS (111, 2049): the fileserver is LAN-only.
   ]
+
+  validation {
+    condition     = length(setintersection(toset(var.homelab_ports), toset(["tcp:139", "tcp:445", "tcp:111", "udp:111", "tcp:2049", "udp:2049"]))) == 0
+    error_message = "File sharing stays on the LAN: don't open SMB (139, 445) or NFS (111, 2049) over Tailscale."
+  }
 }
 
 # Everything Tailscale waits until the OAuth client is in Bitwarden, so the
@@ -110,6 +114,11 @@ locals {
         # The homelab can't reach your devices...
         src  = local.homelab
         deny = ["${local.me}:22", "${local.me}:445", "${local.me}:3389", "${local.me}:5900", "${local.me}:443"]
+      },
+      {
+        # File sharing is LAN-only: not even you reach SMB or NFS over Tailscale.
+        src  = local.me
+        deny = ["${local.homelab}:139", "${local.homelab}:445", "${local.homelab}:111", "${local.homelab}:2049"]
       },
       {
         # ...or other homelab machines.
