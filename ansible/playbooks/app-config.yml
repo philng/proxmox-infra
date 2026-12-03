@@ -286,31 +286,40 @@
 
     # --- Cockpit (host_vars/fileserver/cockpit.yml) ---------------------------
 
-    - name: Is Cockpit installed?
-      ansible.builtin.stat:
-        path: /usr/lib/systemd/system/cockpit.socket
-      register: cockpit_unit
+    - name: Read installed packages
+      ansible.builtin.package_facts:
+        manager: auto
+      when: not (fileserver_cockpit | default(true) | bool)
 
-    - name: Cockpit's web UI off
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        state: stopped
-        enabled: false
-        masked: true
-      loop: [cockpit.socket, cockpit.service]
+    # Every cockpit* package: Cockpit itself and its plugins (File Sharing,
+    # Navigator, Identities, ...). Samba and NFS don't depend on them.
+    # No autoremove, so nothing else goes.
+    - name: Uninstall Cockpit and its plugins
+      ansible.builtin.apt:
+        name: "{{ ansible_facts.packages.keys() | select('match', '^cockpit') | list }}"
+        state: absent
+        purge: true
+        autoremove: false
       when:
-        - cockpit_unit.stat.exists
         - not (fileserver_cockpit | default(true) | bool)
+        - ansible_facts.packages.keys() | select('match', '^cockpit') | list | length > 0
 
-    - name: Cockpit's web UI on
-      ansible.builtin.systemd_service:
-        name: cockpit.socket
-        state: started
-        enabled: true
-        masked: false
-      when:
-        - cockpit_unit.stat.exists
-        - fileserver_cockpit | default(true) | bool
+    # 45Drives' apt source came with Cockpit's File Sharing plugin.
+    - name: Find 45Drives apt sources
+      ansible.builtin.find:
+        paths: /etc/apt/sources.list.d
+        patterns: ["45drives*"]
+      register: cockpit_apt_sources
+      when: not (fileserver_cockpit | default(true) | bool)
+
+    - name: Remove 45Drives apt sources
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ cockpit_apt_sources.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path }}"
+      when: not (fileserver_cockpit | default(true) | bool)
 
 - name: AdGuard Home config
   hosts: adguard
