@@ -58,6 +58,7 @@ if [[ "$(jq length <<<"$guests_json")" == 0 ]]; then
 fi
 
 cd "$tofu_dir"
+"$repo/scripts/tofu-init.sh"
 state=$(tofu state list 2>/dev/null || true)
 
 imports=()  # "address|node/vmid"
