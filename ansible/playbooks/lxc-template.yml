@@ -20,8 +20,10 @@
         path: "{{ lxc_template_path }}"
       register: lxc_template_stat
 
+    # updates.yml sets lxc_template_refresh, so the stable name moves to the
+    # newest build even when a template is already there.
     - name: Fetch the newest build
-      when: not lxc_template_stat.stat.exists
+      when: not lxc_template_stat.stat.exists or (lxc_template_refresh | default(false) | bool)
       block:
         - name: Refresh the template index
           ansible.builtin.command: pveam update
@@ -61,4 +63,7 @@
             src: "{{ lxc_template_dir }}/{{ lxc_template_build }}"
             dest: "{{ lxc_template_path }}"
             state: hard
+            force: true
             mode: "0644"
+          # Under --check the new build isn't downloaded, so there's nothing to link.
+          when: not ansible_check_mode

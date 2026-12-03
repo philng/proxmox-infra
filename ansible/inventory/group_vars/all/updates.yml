@@ -1,0 +1,9 @@
+# Updates (playbooks/updates.yml, docs/UPDATES.md).
+#
+# Security updates install on their own every day on the Proxmox host and
+# the containers (Debian's unattended-upgrades, security archive only, never
+# a reboot). proxmox-host.yml, lxc-guests.yml and updates.yml set it up.
+auto_security_updates: true
+
+# Everything else (all packages, AdGuard Home, the Debian template) only
+# updates when you run playbooks/updates.yml.

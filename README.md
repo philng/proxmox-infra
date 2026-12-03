@@ -129,7 +129,8 @@ scripts/apply.sh                            # plan check, ZFS snapshot, confirm,
 
 cd ansible
 ansible-playbook playbooks/proxmox-host.yml                 # repos, baseline
-ansible-playbook playbooks/proxmox-host.yml --tags updates  # package upgrades
+ansible-playbook playbooks/updates.yml --check              # what would update
+ansible-playbook playbooks/updates.yml                      # host, containers, AdGuard, template
 ansible-playbook playbooks/rotate-credentials.yml           # on demand only
 ansible-playbook playbooks/tailscale.yml                    # join the tailnet
 ```
@@ -160,8 +161,10 @@ The host baseline also enforces break-glass SSH: an exact list of root keys
 from `ansible/inventory/group_vars/proxmox/ssh.yml`, with key-only sshd on
 the LAN. See [docs/BITWARDEN.md](docs/BITWARDEN.md#break-glass-ssh).
 
-Package upgrades only run with `--tags updates`, because they bring new
-kernels and ZFS modules. Snapshot first and reboot afterwards.
+Security updates install on their own every day on the host and the
+containers. Everything else (all packages, AdGuard Home, the container
+template) updates when you run `playbooks/updates.yml`, which never
+reboots and lists what needs one. See [docs/UPDATES.md](docs/UPDATES.md).
 
 ## VMs: Home Assistant OS and Fedora
 
