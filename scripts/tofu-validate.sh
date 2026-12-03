@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `tofu validate` without credentials or state, safe for pre-commit and CI.
 # Runs on a temp copy so it never touches tofu/.terraform or real state.
-# imports.tf is left out until guests.tf exists, because import blocks that
+# imports.tf (written by adopt-guests.sh) is left out until guests.tf exists, because import blocks that
 # point at not-yet-generated resources do not validate.
 set -euo pipefail
 src="$(cd "$(dirname "$0")/../tofu" && pwd)"

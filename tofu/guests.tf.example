@@ -1,7 +1,7 @@
 # Guard template for every guest. Not loaded by tofu (wrong extension).
 #
-# After `tofu plan -generate-config-out=guests.tf`, paste the matching
-# lifecycle block into EVERY generated resource in guests.tf before you apply.
+# scripts/adopt-guests.sh adds these guards to generated code automatically.
+# Paste the matching lifecycle block into any guest resource you write by hand.
 # scripts/check-guards.sh fails CI if a guest is missing prevent_destroy.
 #
 # Why:

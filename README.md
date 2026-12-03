@@ -48,7 +48,21 @@ fallback (`VIA_LAN=1` for Ansible). Who can reach what is in
 
 ## Adopting the existing guests
 
-Follow the steps at the top of `tofu/imports.tf`. The key rules:
+One command per batch of guests, using the names they have in Proxmox:
+
+```sh
+source scripts/load-secrets.sh
+scripts/adopt-guests.sh adguard fileserver   # add fedora when you're ready
+```
+
+It looks up the VMIDs through the API, generates the resource code into
+`tofu/guests.tf` with the guards already in, runs the guarded plan targeted
+at those guests, and asks before applying. Applying an import only writes
+state; the read-only token is enough. If the plan isn't clean, fix
+`tofu/guests.tf` and run the same command again. Commit `guests.tf` at the
+end. Use `tofuname=proxmoxname` if a guest's Proxmox name differs.
+
+The key rules (the script enforces both):
 - every guest gets the lifecycle guards from `tofu/guests.tf.example`
 - **never apply until `scripts/check-plan.sh` passes and the plan shows no
   changes to the existing guests.**
