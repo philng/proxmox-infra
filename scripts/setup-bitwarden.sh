@@ -266,13 +266,57 @@ else
     "Encrypts OpenTofu state and plans. Losing it makes the state unreadable."
 fi
 
+# --- SSH key login to the node ---------------------------------------------
+# Makes `ssh -o BatchMode=yes $PVE_SSH` work: uses your existing key (or makes
+# ~/.ssh/id_ed25519), then copies it to root on the node with ssh-copy-id,
+# which asks for the node's root password once. Safe to re-run.
+ssh_ok() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PVE_SSH" true 2>/dev/null; }
+ensure_ssh() {
+  ssh_ok && return 0
+  step "SSH key login to $PVE_SSH"
+  local key=""
+  for k in "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ecdsa" "$HOME/.ssh/id_rsa"; do
+    [[ -f "$k.pub" ]] && { key=$k; break; }
+  done
+  if [[ -z "$key" ]]; then
+    key="$HOME/.ssh/id_ed25519"
+    echo "    No SSH key yet; creating $key (Enter twice for no passphrase, or choose one)."
+    mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+    ssh-keygen -t ed25519 -f "$key" -C "$(whoami)@$(hostname -s) proxmox-infra" </dev/tty
+  fi
+  local ans
+  read -r -p "    Copy $key.pub to $PVE_SSH? You'll be asked for the node's root password once. [Y/n] " ans </dev/tty
+  [[ "$ans" =~ ^[Nn] ]] && return 1
+  if command -v ssh-copy-id >/dev/null; then
+    ssh-copy-id -i "$key.pub" -o ConnectTimeout=10 "$PVE_SSH" </dev/tty || return 1
+  else
+    # authorized_keys on Proxmox is a symlink into /etc/pve; appending is fine.
+    ssh -o ConnectTimeout=10 "$PVE_SSH" \
+      'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys' <"$key.pub" || return 1
+  fi
+  ssh-add "$key" 2>/dev/null || true # for tofu's SSH agent login
+  ssh_ok || { echo "    Key login still fails after copying the key." >&2; return 1; }
+  echo "    Key login works."
+  # The Ansible baseline makes root's keys match github.com/<user>.keys, and
+  # refuses to run if that would lock you out. Keep this key on GitHub.
+  local gh_user keys
+  gh_user=$(sed -n 's/^github_ssh_keys_user: *//p' "$repo/ansible/inventory/group_vars/proxmox/ssh.yml")
+  if [[ -n "$gh_user" ]] && keys=$(curl -fsS --connect-timeout 5 "https://github.com/$gh_user.keys"); then
+    if ! grep -qF "$(awk '{print $2}' "$key.pub")" <<<"$keys"; then
+      echo "    Note: this key isn't on GitHub ($gh_user). Add it at https://github.com/settings/ssh/new"
+      echo "    before running the Ansible host baseline:"
+      echo "      $(cat "$key.pub")"
+    fi
+  fi
+}
+
 # --- 4. Proxmox API token (read-only) --------------------------------------
 if has proxmox/api-token; then
   step "proxmox/api-token exists"
 else
   step "Proxmox API token (read-only, PVEAuditor)"
   pve_token=""
-  if [[ -n "${PVE_SSH:-}" ]]; then
+  if [[ -n "${PVE_SSH:-}" ]] && ensure_ssh; then
     echo "    Creating tofu@pve!automation on $PVE_SSH"
     # Idempotent user/ACL; the token itself can only be created once.
     pve_token=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PVE_SSH" bash -s <<'REMOTE'
@@ -288,7 +332,7 @@ pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
 echo "tofu@pve!automation=$value"
 REMOTE
     ) || {
-      echo "    SSH to $PVE_SSH failed (is your key on the node?). Paste the token instead."
+      echo "    Creating the token over SSH failed. Paste the token instead."
       pve_token=""
     }
     if [[ "$pve_token" == EXISTS ]]; then
@@ -297,7 +341,7 @@ REMOTE
       pve_token=""
     fi
   else
-    echo "    Set PVE_SSH=root@<node> to create it automatically, or create it on the node:"
+    echo "    No SSH login to the node, so create the token there yourself:"
     echo "      pveum user add tofu@pve"
     echo "      pveum user token add tofu@pve automation --privsep 1"
     echo "      pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor"

@@ -43,9 +43,12 @@ LAN IP until it's on Tailscale), checks the address against the Proxmox API,
 and saves both in `.env` (mode 600). It then creates the `proxmox-infra`
 project (a machine account gets access to projects it creates), saves the
 organization ID, generates `tofu/state-passphrase`, creates the read-only
-Proxmox token on the node over SSH and stores it as `proxmox/api-token` (or
-asks you to paste it if SSH doesn't work), asks for the Tailscale OAuth
-client, and fills in your tailnet name. Enter skips any secret. Re-run the
+Proxmox token on the node over SSH and stores it as `proxmox/api-token`. If
+key login to the node doesn't work yet, it copies your SSH key there first
+(creating `~/.ssh/id_ed25519` if you have none), asking for the node's root
+password once, and reminds you to add the key to GitHub for the host
+baseline. It then asks for the Tailscale OAuth client
+and fills in your tailnet name. Enter skips any secret. Re-run the
 script to add skipped ones: it never overwrites an existing secret.
 `--node <address>` switches the node address later, e.g. to Tailscale.
 
