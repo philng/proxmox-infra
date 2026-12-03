@@ -28,7 +28,6 @@ every PR (GitHub Actions).
 | `prevent_destroy` on every guest | Any plan that deletes or replaces a guest (and with it, its volumes). |
 | `ignore_changes` on disks and mount points | Disk resizes, moves and detaches. |
 | `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. |
-| `scripts/pre-apply.sh` | Takes a recursive snapshot of every pool before guests change (a snapshot, not a backup). |
 | CI and pre-commit | Code that drops a guard, adds storage resources, or lets Ansible touch storage. |
 
 ## API token
@@ -90,44 +89,18 @@ create it.
 
 ## Before any apply that changes real guests
 
-One command does all three steps below, and only takes the snapshot when
-the plan touches guests:
-
 ```sh
 scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
 ```
 
-By hand:
+It plans, runs `scripts/check-plan.sh` (which refuses any delete, replace,
+storage change, or disk/mount point change), shows what changes and asks,
+then applies exactly the checked plan. Never run a bare `tofu apply`: it
+makes a new plan that hasn't been checked.
 
-1. **Snapshot:**
-   ```sh
-   scripts/pre-apply.sh   # PVE_SSH comes from .env
-   ```
-   Runs `zfs snapshot -r <pool>@pre-tofu-<timestamp>` for every pool.
-2. **Plan and check:**
-   ```sh
-   scripts/check-plan.sh
-   ```
-   It refuses any delete, replace, storage change, or disk/mount point change.
-3. **Apply exactly the checked plan:**
-   ```sh
-   cd tofu && tofu apply safe.tfplan
-   ```
-   Never run a bare `tofu apply`. It makes a new plan that hasn't been checked.
-
-## If something goes wrong
-
-```sh
-# See the snapshots
-zfs list -t snapshot -o name,creation | grep pre-tofu
-
-# Roll a single dataset back (destroys changes made after the snapshot)
-zfs rollback <pool>/<dataset>@pre-tofu-<timestamp>
-
-```
-
-Snapshots hold on to deleted blocks, so remove old ones once you're happy:
-
-```sh
-zfs destroy -r <pool>@pre-tofu-<timestamp>
-```
+Nothing in this repo writes to the ZFS pools: no snapshots, no datasets, no
+pool commands. Containers and VMs live on the local drives (`local`,
+`local-lvm`); the pools only reach the fileserver as its bind-mounted
+shares. Older versions took `pre-tofu-*` snapshots before applies; list any
+that are left with `zfs list -t snapshot | grep pre-tofu` and remove them
+yourself if you like.

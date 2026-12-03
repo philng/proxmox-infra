@@ -3,6 +3,7 @@
 #   1. Every guest resource has prevent_destroy = true.
 #   2. No storage resources are defined in tofu.
 #   3. Ansible never touches ZFS, disks, partitions or mounts.
+#   4. Scripts never change ZFS (no snapshots, destroys, ...).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -38,6 +39,15 @@ pattern='(\bzpool\b|\bzfs\b|community\.general\.(zfs|zpool|parted|filesystem|lvg
 if grep -rnEi --include='*.yml' --include='*.yaml' "$pattern" ansible \
      | grep -vE '^[^:]+:[0-9]+:\s*#'; then
   echo "BLOCKED: Ansible must not manage ZFS, disks, partitions or mounts" >&2
+  fail=1
+fi
+
+# 4. Scripts must not change ZFS either (project rule: nothing on ZFS
+#    changes). Read-only listing is fine; snapshots, destroys and any other
+#    change are not.
+if grep -nE '\b(zfs|zpool)[[:space:]]+(snapshot|destroy|create|rollback|set|inherit|rename|promote|clone|send|receive|recv|import|export|add|remove|attach|detach|replace|scrub|trim|upgrade|offline|online|clear|labelclear)\b' scripts/*.sh \
+     | grep -vE '^[^:]+:[0-9]+:\s*#'; then
+  echo "BLOCKED: scripts must not change ZFS pools or datasets" >&2
   fail=1
 fi
 

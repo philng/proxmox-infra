@@ -8,8 +8,8 @@
 #
 # Limit it with --limit, e.g. --limit adguard. Only hosts in hosts.yml are
 # touched (hermesagent isn't). Nothing reboots: hosts that need one are
-# listed at the end. Take a snapshot of the node first if you like
-# (docs/SAFETY.md): Proxmox upgrades can bring a new kernel.
+# listed at the end. Proxmox upgrades can bring a new kernel. Nothing here
+# touches the ZFS pools.
 
 - name: Proxmox host and containers
   hosts: proxmox:lxc
