@@ -124,11 +124,11 @@ if ((to_generate)); then
     || { [[ -s "$gen" ]] || die "tofu plan failed before generating code (output above)"; }
   [[ -s "$gen" ]] || die "tofu generated no code"
 
-  # The provider writes some unset values as "" or 0, which its own
-  # validation then rejects (e.g. entrypoint = "", cpu units = 0). Drop them
-  # so the provider default (or the live value) applies.
+  # The provider writes two unset values that its own validation then
+  # rejects: entrypoint = "" and cpu units = 0. Drop them; the lifecycle
+  # block below ignores both, so the live values stay and the plan is clean.
   awk -v ph="$placeholder" '
-    /^[ \t]+[a-z_]+[ \t]*=[ \t]*""[ \t]*$/ { next }
+    /^[ \t]+entrypoint[ \t]*=[ \t]*""[ \t]*$/ { next }
     /^[ \t]+units[ \t]*=[ \t]*0[ \t]*$/ { next }
     /^resource "proxmox_virtual_environment_(container|vm)"/ {
       res = $2; gsub(/"/, "", res); in_os = 0; has_tpl = 0
@@ -152,6 +152,8 @@ if ((to_generate)); then
         print "      mount_point,        # extra volumes and bind mounts of ZFS datasets"
         print "      device_passthrough, # /dev/net/tun for Tailscale, added by Ansible"
         print "      operating_system,   # template_file_id is a placeholder"
+        print "      cpu[0].units,              # generated as 0, which the provider rejects"
+        print "      initialization[0].entrypoint, # generated as \"\", which the provider rejects"
       } else {
         print "      disk,"
         print "      efi_disk,"
@@ -179,6 +181,18 @@ if [[ -f guests.tf ]] && grep -qE '^[[:space:]]+(entrypoint[[:space:]]*=[[:space
   tofu fmt guests.tf >/dev/null
   echo "Removed values the provider rejects (entrypoint = \"\", units = 0) from tofu/guests.tf."
 fi
+# ...and ignore those two attributes, like freshly generated code does.
+if [[ -f guests.tf ]] && grep -q 'operating_system,.*template_file_id is a placeholder' guests.tf \
+  && ! grep -q 'cpu\[0\]\.units' guests.tf; then
+  awk '{ print }
+    /operating_system,.*template_file_id is a placeholder/ {
+      print "      cpu[0].units,"
+      print "      initialization[0].entrypoint,"
+    }' guests.tf >guests.tf.tmp
+  mv guests.tf.tmp guests.tf
+  tofu fmt guests.tf >/dev/null
+  echo "Added cpu[0].units and initialization[0].entrypoint to ignore_changes in tofu/guests.tf."
+fi
 
 # --- 4. Guarded plan -------------------------------------------------------
 "$repo/scripts/check-plan.sh" "${targets[@]}"
@@ -190,6 +204,19 @@ unexpected=$(jq -r '.resource_changes[]?
 if [[ -n "$unexpected" ]]; then
   echo "BLOCKED: the plan does more than import. Make guests.tf match the live guests:" >&2
   while IFS= read -r l; do echo "  - $l" >&2; done <<<"$unexpected"
+  # Every attribute that would change, as live -> code.
+  echo "What would change (live value -> value in guests.tf):" >&2
+  jq -r '.resource_changes[]?
+    | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+    | .address as $a | .change as $c
+    | ([$c.before, $c.after] | map((. // {}) | [paths(type != "object" and type != "array")]) | add | unique)[]
+    | . as $p
+    | (try ($c.before | getpath($p)) catch null) as $b
+    | (try ($c.after | getpath($p)) catch null) as $f
+    | (try ($c.after_unknown | getpath($p)) catch false) as $u
+    | select($b != $f or $u == true)
+    | "  \($a | sub("proxmox_virtual_environment_container."; "")): \($p | map(tostring) | join(".")) = \($b | tojson) -> \(if $u == true then "(known after apply)" else ($f | tojson) end)"' <<<"$json" >&2
+  echo "Paste these lines if you need help; nothing was applied." >&2
   rm -f safe.tfplan
   exit 1
 fi
