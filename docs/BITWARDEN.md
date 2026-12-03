@@ -142,4 +142,4 @@ The previous file is kept as a timestamped backup next to it.
 | No SSH and no password | Physical console (keyboard + screen). Log in as root with `pve/root-password`. |
 | Bitwarden unavailable as well | Physical console: reboot, press `e` in GRUB, add `init=/bin/bash` to the `linux` line, boot, run `mount -o remount,rw /` then `passwd`, then reboot. |
 | A guest won't accept its password | From the node: `pct enter <vmid>` then `passwd` (LXC), or the VM's console in the UI. |
-| Lost the state passphrase | State can't be decrypted. Re-import the guests (tofu/imports.tf) into fresh state; the guests themselves are unaffected. |
+| Lost the state passphrase | State can't be decrypted. Re-import the guests into fresh state with `scripts/adopt-guests.sh` (it reuses guests.tf); the guests themselves are unaffected. |
