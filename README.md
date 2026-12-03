@@ -61,8 +61,10 @@ Works over the LAN; the node doesn't need to be on Tailscale yet.
    only read; swap it for the narrow `TofuGuests` role
    (`scripts/token-role.sh guests`, see [docs/SAFETY.md](docs/SAFETY.md#api-token))
    once you want tofu to manage guests.
-3. `source scripts/load-secrets.sh`, then `cd tofu && tofu init`, and commit
-   `tofu/.terraform.lock.hcl`.
+3. `source scripts/load-secrets.sh`. The scripts run `tofu init` on their
+   own the first time (and after a provider change); commit the
+   `tofu/.terraform.lock.hcl` it creates. `scripts/tofu-init.sh --force`
+   re-runs it by hand.
 
 ### First run, in order
 

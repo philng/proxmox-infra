@@ -12,8 +12,11 @@
 #   - changes the disks, EFI/TPM disks or mount points of an existing guest
 set -euo pipefail
 
-cd "$(dirname "$0")/../tofu"
+here="$(cd "$(dirname "$0")" && pwd)"
+cd "$here/../tofu"
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
+
+"$here/tofu-init.sh"
 
 plan=safe.tfplan
 rm -f "$plan"

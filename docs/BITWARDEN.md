@@ -65,7 +65,7 @@ any plan, `scripts/adopt-guests.sh` included. Check it all with:
 
 ```sh
 source scripts/load-secrets.sh
-cd tofu && tofu init && tofu plan
+scripts/tofu-init.sh && (cd tofu && tofu plan)
 ```
 
 ## Every session
