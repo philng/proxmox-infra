@@ -3,10 +3,8 @@
 # you're inside this directory. Your system tofu, jq, Python and Ansible are
 # never touched.
 #
-#   mise trust && mise install && mise run setup     # once
-#   mise run doctor                                  # check versions
-#
-# See "Tools" in README.md for installing mise itself.
+#   scripts/bootstrap.sh   # installs mise if needed, then everything below
+#   mise run doctor        # check versions
 
 [tools]
 opentofu = "1.10.7" # keep in step with .github/workflows/checks.yml
