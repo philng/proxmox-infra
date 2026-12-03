@@ -1,6 +1,18 @@
 # Make admin_user (group_vars/all/users.yml) on this machine: a normal Linux
 # account in the sudo group, its password from Bitwarden, and exactly the
 # GitHub SSH keys. Nothing is written unless GitHub answered with keys.
+- name: The password must be in Bitwarden first
+  ansible.builtin.assert:
+    that: ((bitwarden_ids | default({})).admin_user | default({})).password | default('') | length > 0
+    fail_msg: >-
+      No Bitwarden password for {{ admin_user }} yet
+      ({{ 'inventory/group_vars/all/bitwarden_ids.yml is missing'
+          if bitwarden_ids is not defined else 'bitwarden_ids has no admin_user entry' }}).
+      Run scripts/apply.sh from the repo root first: OpenTofu makes
+      user/{{ admin_user }}/password in Bitwarden and writes the IDs file.
+      Nothing was changed.
+    quiet: true
+
 - name: Fetch your SSH keys from GitHub
   ansible.builtin.uri:
     url: "https://github.com/{{ admin_user_github_keys }}.keys"

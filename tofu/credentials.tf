@@ -7,9 +7,9 @@
 # then apply and run the rotation playbook.
 
 variable "guest_credentials" {
-  description = "Guests that get their own root password and SSH key"
+  description = "Guests that get their own root password and SSH key. Add a guest (e.g. \"fedora\") once it exists."
   type        = set(string)
-  default     = ["fileserver", "adguard", "fedora"]
+  default     = ["fileserver", "adguard"]
 }
 
 variable "credential_rotation" {
