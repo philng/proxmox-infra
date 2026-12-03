@@ -2,8 +2,9 @@
 # The whole safe-apply routine in one command:
 #
 #   source scripts/load-secrets.sh
-#   PVE_SSH=root@pve scripts/apply.sh            # extra args go to tofu plan
-#   PVE_SSH=root@pve scripts/apply.sh -target=proxmox_virtual_environment_vm.haos
+#   scripts/apply.sh            # extra args go to tofu plan
+#   scripts/apply.sh -target=proxmox_virtual_environment_vm.haos
+# PVE_SSH comes from .env (LAN IP or Tailscale name) unless set.
 #
 # 1. scripts/check-plan.sh: plans and refuses deletes, replaces, storage and
 #    disk changes. Stops here if there's nothing to do.
@@ -14,7 +15,13 @@ set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 : "${TF_VAR_state_passphrase:?run: source scripts/load-secrets.sh}"
-export PVE_SSH=${PVE_SSH:-root@pve}
+# PVE_SSH from the environment, else from .env (scripts/setup-bitwarden.sh).
+if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
+  PVE_SSH=$(sed -n 's/^PVE_SSH="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$repo/.env")
+fi
+[[ -n "${PVE_SSH:-}" && "$PVE_SSH" != *tail0000* ]] \
+  || { echo "Set PVE_SSH (e.g. root@192.168.1.10) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
+export PVE_SSH
 
 "$repo/scripts/check-plan.sh" "$@"
 

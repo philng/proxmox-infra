@@ -62,5 +62,6 @@ ansible-playbook playbooks/proxmox-host.yml          # from now on: Tailscale
 
 1. `ssh root@<LAN IP>` with a key you have on GitHub (or the extra list).
 2. Ansible: `VIA_LAN=1 ansible-playbook ...`
-3. tofu: `export PROXMOX_VE_ENDPOINT=https://192.168.1.10:8006/ TF_VAR_proxmox_ssh_address=192.168.1.10`
+3. tofu and the scripts: `scripts/setup-bitwarden.sh --node 192.168.1.10`
+   (switch back with `--node pve.<tailnet>.ts.net`)
 4. Web UI: `https://192.168.1.10:8006`, root@pam with `pve/root-password`.

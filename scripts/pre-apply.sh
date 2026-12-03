@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Safety net to run right before any `tofu apply` that changes real guests.
 #
-#   PVE_SSH=root@pve.lan scripts/pre-apply.sh
+#   scripts/pre-apply.sh     # PVE_SSH from .env unless set
 #
 # 1. Checks that every guest on the node has a vzdump/PBS backup newer than
 #    MAX_BACKUP_AGE_HOURS (default 48). Stops here if any guest has none.
@@ -13,7 +13,15 @@
 # Set SKIP_SNAPSHOT=1 to only run the backup check.
 set -euo pipefail
 
-: "${PVE_SSH:?set PVE_SSH, e.g. PVE_SSH=root@pve.lan}"
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+# PVE_SSH from the environment, else from .env (scripts/setup-bitwarden.sh).
+if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
+  PVE_SSH=$(sed -n 's/^PVE_SSH="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$repo/.env")
+fi
+[[ -n "${PVE_SSH:-}" && "$PVE_SSH" != *tail0000* ]] \
+  || { echo "Set PVE_SSH (e.g. root@192.168.1.10) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
+export PVE_SSH
+
 max_age_h=${MAX_BACKUP_AGE_HOURS:-48}
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 

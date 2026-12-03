@@ -50,8 +50,8 @@ API refuses it.
 **Phase 2, managing guests: a narrow role with no storage admin.**
 
 ```sh
-PVE_SSH=root@pve scripts/token-role.sh guests     # switch (readonly to go back)
-PVE_SSH=root@pve scripts/token-role.sh status
+scripts/token-role.sh guests     # switch (readonly to go back)
+scripts/token-role.sh status
 ```
 
 The token value stays the same, so Bitwarden needs no change. The script
@@ -84,14 +84,14 @@ One command does all three steps below, and only runs the backup check and
 snapshot when the plan touches guests:
 
 ```sh
-PVE_SSH=root@pve scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
+scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
 ```
 
 By hand:
 
 1. **Back up and snapshot:**
    ```sh
-   PVE_SSH=root@pve.lan scripts/pre-apply.sh
+   scripts/pre-apply.sh   # PVE_SSH comes from .env
    ```
    This refuses to continue unless every guest has a vzdump/PBS backup newer
    than 48 hours (`MAX_BACKUP_AGE_HOURS` to change). Then it runs

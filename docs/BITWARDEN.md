@@ -36,17 +36,18 @@ for these:
 scripts/bootstrap.sh            # tools, then the Bitwarden step below
 # or on its own:
 scripts/setup-bitwarden.sh      # add --eu for bitwarden.eu accounts
-PVE_SSH=root@pve scripts/setup-bitwarden.sh   # also creates the Proxmox token
 ```
 
-`setup-bitwarden.sh` asks for the access token and the Proxmox URL and saves
-them in `.env` (mode 600). It then creates the `proxmox-infra` project (a
-machine account gets access to projects it creates), saves the organization
-ID, generates `tofu/state-passphrase`, stores `proxmox/api-token`, asks for
-the Tailscale OAuth client, and fills in your tailnet name. With `PVE_SSH` set it creates the read-only
-Proxmox token on the node over SSH (README step 1). Without it, it asks you
-to paste the token. Enter skips any secret. Re-run the script to add skipped
-ones: it never overwrites an existing secret.
+`setup-bitwarden.sh` asks for the access token and the node's address (its
+LAN IP until it's on Tailscale), checks the address against the Proxmox API,
+and saves both in `.env` (mode 600). It then creates the `proxmox-infra`
+project (a machine account gets access to projects it creates), saves the
+organization ID, generates `tofu/state-passphrase`, creates the read-only
+Proxmox token on the node over SSH and stores it as `proxmox/api-token` (or
+asks you to paste it if SSH doesn't work), asks for the Tailscale OAuth
+client, and fills in your tailnet name. Enter skips any secret. Re-run the
+script to add skipped ones: it never overwrites an existing secret.
+`--node <address>` switches the node address later, e.g. to Tailscale.
 
 **Back up `tofu/state-passphrase`** somewhere outside Bitwarden too: if you
 lose it, the state is unreadable.

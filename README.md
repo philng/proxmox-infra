@@ -40,23 +40,46 @@ To remove it all: delete `.venv/` and `.ansible/`, and run `mise prune`.
 
 ## One-time setup
 
+Works over the LAN; the node doesn't need to be on Tailscale yet.
+
 1. **By hand, in the Bitwarden web app:** turn on Secrets Manager and create
    a machine account with an access token
    ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup), about 5 minutes).
-   Bitwarden has no API for this part.
+   Bitwarden has no API for this part. Make sure `ssh root@<node LAN IP>`
+   works with your key.
 2. **Everything else:**
    ```sh
-   PVE_SSH=root@pve scripts/bootstrap.sh
+   scripts/bootstrap.sh
    ```
    It installs the tools ([Tools](#tools)) and the pre-commit hooks, then
-   asks for the Bitwarden token, creates the project and the state
-   passphrase, creates the read-only Proxmox API token on the node over SSH
-   and stores it, and asks for the Tailscale secrets. Leave out `PVE_SSH`
-   to paste the Proxmox token yourself. The token can only read; swap it for
-   the narrow `TofuGuests` role (`scripts/token-role.sh guests`, see [docs/SAFETY.md](docs/SAFETY.md#api-token))
+   asks for the Bitwarden token and the node's address. Give its **LAN IP**
+   until it has joined Tailscale. The address is checked against the
+   Proxmox API (a self-signed certificate is detected and allowed) and saved
+   to `.env` and `ansible/inventory/hosts.yml`. It then creates the project
+   and the state passphrase, creates the read-only Proxmox API token on the
+   node over SSH and stores it, and asks for the Tailscale OAuth client
+   (Enter skips; tofu leaves Tailscale alone until it's there). The token can
+   only read; swap it for the narrow `TofuGuests` role
+   (`scripts/token-role.sh guests`, see [docs/SAFETY.md](docs/SAFETY.md#api-token))
    once you want tofu to manage guests.
 3. `source scripts/load-secrets.sh`, then `cd tofu && tofu init`, and commit
    `tofu/.terraform.lock.hcl`.
+
+### First run, in order
+
+```sh
+scripts/bootstrap.sh                          # LAN IP when asked
+source scripts/load-secrets.sh
+scripts/adopt-guests.sh adguard fileserver    # import, state only
+# Tailscale: create the OAuth client (docs/TAILSCALE.md), then
+scripts/setup-bitwarden.sh                    # stores it
+source scripts/load-secrets.sh && scripts/apply.sh   # policy, MagicDNS, auth key
+(cd ansible && VIA_LAN=1 ansible-playbook playbooks/tailscale.yml)   # join over LAN
+scripts/setup-bitwarden.sh --node pve.<tailnet>.ts.net   # switch .env to Tailscale
+```
+
+Until that last step everything goes over the LAN; Ansible needs
+`VIA_LAN=1` until the node has joined.
 
 ## Getting in
 
@@ -91,7 +114,7 @@ The key rules (the script enforces both):
 
 ```sh
 source scripts/load-secrets.sh              # Bitwarden -> env
-PVE_SSH=root@pve scripts/apply.sh           # plan check, backups + ZFS snapshot, confirm, apply
+scripts/apply.sh                            # plan check, backups + ZFS snapshot, confirm, apply
 
 cd ansible
 ansible-playbook playbooks/proxmox-host.yml                 # repos, baseline
@@ -115,11 +138,11 @@ Defined in `tofu/haos.tf` (q35, UEFI, 2 cores, 4 GB RAM, 32 GB disk on
 
 ```sh
 cd ansible && ansible-playbook playbooks/haos-image.yml   # image -> local:iso
-cd .. && PVE_SSH=root@pve scripts/apply.sh
+cd .. && scripts/apply.sh
 ```
 
 This needs the `TofuGuests` token, not the read-only one
-(`PVE_SSH=root@pve scripts/token-role.sh guests`). The disk import
+(`scripts/token-role.sh guests`). The disk import
 runs over the provider's root SSH connection to the node. The image version
 lives in `ansible/inventory/group_vars/proxmox/haos.yml` and only matters for
 the first boot: HAOS updates itself afterwards.
