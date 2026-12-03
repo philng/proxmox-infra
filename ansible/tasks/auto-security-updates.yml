@@ -1,0 +1,31 @@
+# Daily automatic security updates (group_vars/all/updates.yml): Debian's
+# unattended-upgrades with its default origins, which are the Debian
+# security archive only, so Proxmox's own packages and normal upgrades wait
+# for playbooks/updates.yml. Never reboots. Safe to re-run; with
+# auto_security_updates: false the daily run is switched off.
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: auto_security_updates | default(true) | bool
+
+- name: Daily security updates on or off
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      // Managed by proxmox-infra (group_vars/all/updates.yml).
+      APT::Periodic::Update-Package-Lists "{{ auto_security_updates | default(true) | bool | ternary(1, 0) }}";
+      APT::Periodic::Unattended-Upgrade "{{ auto_security_updates | default(true) | bool | ternary(1, 0) }}";
+
+- name: Never reboot or remove packages on its own
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52proxmox-infra-unattended
+    mode: "0644"
+    content: |
+      // Managed by proxmox-infra (group_vars/all/updates.yml).
+      // Debian's 50unattended-upgrades limits it to the security archive.
+      Unattended-Upgrade::Automatic-Reboot "false";
+      Unattended-Upgrade::Remove-Unused-Dependencies "false";

@@ -200,6 +200,12 @@
         - not ansible_check_mode
       changed_when: true
 
+- name: Automatic security updates in the containers
+  hosts: lxc
+  tasks:
+    - name: Automatic security updates
+      ansible.builtin.import_tasks: ../tasks/auto-security-updates.yml
+
 - name: Fileserver packages (Samba, NFS)
   hosts: fileserver
   handlers:

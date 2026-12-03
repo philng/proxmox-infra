@@ -69,6 +69,10 @@
           loop_control:
             label: "{{ item.path }}"
 
+    - name: Automatic security updates
+      ansible.builtin.import_tasks: ../tasks/auto-security-updates.yml
+      tags: [updates-auto]
+
     # Upgrades pull in new kernels and ZFS modules, so they only run when you
     # ask for them:  ansible-playbook playbooks/proxmox-host.yml --tags updates
     # Take a snapshot first (see docs/SAFETY.md) and reboot afterwards.

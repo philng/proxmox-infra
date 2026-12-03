@@ -1,0 +1,96 @@
+# Bring everything up to date. Security updates already install on their
+# own every day (group_vars/all/updates.yml); this does the rest, when you
+# choose. See docs/UPDATES.md.
+#
+#   cd ansible
+#   ansible-playbook playbooks/updates.yml --check   # lists what would update
+#   ansible-playbook playbooks/updates.yml
+#
+# Limit it with --limit, e.g. --limit adguard. Only hosts in hosts.yml are
+# touched (hermesagent isn't). Nothing reboots: hosts that need one are
+# listed at the end. Take a snapshot of the node first if you like
+# (docs/SAFETY.md): Proxmox upgrades can bring a new kernel.
+
+- name: Proxmox host and containers
+  hosts: proxmox:lxc
+  # Ansible logs in as root here (the node directly, containers through pct).
+  tasks:
+    - name: Automatic security updates
+      ansible.builtin.import_tasks: ../tasks/auto-security-updates.yml
+
+    - name: List upgradable packages
+      ansible.builtin.shell:
+        cmd: set -o pipefail; apt-get update -qq && apt list --upgradable 2>/dev/null | tail -n +2
+        executable: /bin/bash
+      register: upgradable
+      changed_when: false
+      check_mode: false
+
+    - name: Packages to upgrade
+      ansible.builtin.debug:
+        msg: "{{ upgradable.stdout_lines | map('regex_replace', '/.*? ([^ ]+) [^ ]+ \\[upgradable from: ([^\\]]+)\\]$', ' \\2 -> \\1') | list or 'none' }}"
+
+    - name: Upgrade all packages
+      ansible.builtin.apt:
+        upgrade: dist
+        autoremove: false
+      when: upgradable.stdout_lines | length > 0
+
+    - name: Does it need a reboot?
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_required
+
+    - name: Reboot needed
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} needs a reboot to finish
+          ({{ 'pct reboot ' ~ proxmox_vmid if proxmox_vmid is defined else 'reboot the node when convenient' }}).
+      when: reboot_required.stat.exists
+
+- name: AdGuard Home
+  hosts: adguard
+  vars:
+    adguard_bin: /opt/AdGuardHome/AdGuardHome
+  tasks:
+    - name: Is AdGuard Home installed?
+      ansible.builtin.stat:
+        path: "{{ adguard_bin }}"
+      register: adguard_installed
+
+    - name: Current version
+      ansible.builtin.command: "{{ adguard_bin }} --version"
+      register: adguard_version_before
+      changed_when: false
+      check_mode: false
+      when: adguard_installed.stat.exists
+
+    # AdGuard's own updater: downloads the newest release and restarts the
+    # service (DNS is down for a few seconds). Does nothing if it's current.
+    - name: Update AdGuard Home
+      ansible.builtin.command: "{{ adguard_bin }} --update"
+      register: adguard_update
+      changed_when: false
+      when: adguard_installed.stat.exists and not ansible_check_mode
+
+    - name: Version now
+      ansible.builtin.command: "{{ adguard_bin }} --version"
+      register: adguard_version_after
+      changed_when: adguard_version_after.stdout != adguard_version_before.stdout
+      check_mode: false
+      when: adguard_installed.stat.exists
+
+    - name: AdGuard Home version
+      ansible.builtin.debug:
+        msg: >-
+          {{ adguard_version_before.stdout | default('not installed') }}
+          {{ ('-> ' ~ adguard_version_after.stdout) if adguard_version_after.changed | default(false)
+             else ('(updates when run without --check)' if ansible_check_mode else '(already current)') }}
+
+# Keeps the Debian template that new containers are made from current, so a
+# rebuilt container starts from a recent build. Running containers aren't
+# affected.
+- name: Newest container template
+  ansible.builtin.import_playbook: lxc-template.yml
+  vars:
+    lxc_template_refresh: true
