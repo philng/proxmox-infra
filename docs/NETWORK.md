@@ -115,11 +115,13 @@ FQDN, IP, MAC, VMID and where the IP came from (`static` in Proxmox, `dhcp`
 for what a running guest has now, `agent` for a VM's guest agent, `none`
 for a stopped guest). Commit `dns/hosts.json`; the UniFi setup reads it:
 
-1. **Domain:** Settings > Networks > your LAN > Domain Name = `home.arpa`.
-2. **DHCP reservations:** for each `dhcp` host, Client Devices > the MAC >
-   Fixed IP Address, so the address stops moving.
-3. **DNS records:** Settings > Policy Table (Policy Engine) > DNS Records,
-   one A record per host: `fqdn` → `ip`.
+1. **Domain:** set the LAN network's Domain Name to `home.arpa`
+   (Settings > Networks > your LAN).
+2. **DHCP reservations:** for each `dhcp` host, give the client with that
+   MAC a fixed IP, so the address stops moving.
+3. **DNS records:** one A record per host, `fqdn` → `ip`, in UniFi's local
+   DNS records (where they live in the menus depends on your UniFi Network
+   version; recent versions keep them with the Policy Engine settings).
 
 AdGuard sends `*.home.arpa` and reverse lookups for the LAN to the gateway
 (`[/home.arpa/]192.168.1.1` and private reverse DNS). `app-config.yml`
