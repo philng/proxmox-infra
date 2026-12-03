@@ -111,8 +111,13 @@ What the push does:
 - **Users:** a missing user gets a Linux account with no login shell and
   no home folder, and its Samba password from Bitwarden. Users already in
   Samba are left alone. `-e samba_set_passwords=true` resets every listed
-  user to their Bitwarden password. Users in Samba but not in the list are
-  reported, never deleted; remove one with `pct exec 100 -- smbpasswd -x NAME`.
+  user to their Bitwarden password. Users in Samba but not in either list
+  are reported, never deleted.
+- **Remove a user:** move the name from `samba_users` to
+  `samba_users_absent` in `samba.yml`. The push runs `smbpasswd -x` for it
+  (the preview says "Would remove"). Only the Samba login goes; the Linux
+  account and its files stay. It refuses while `smb.conf` still names the
+  user in `valid users`, `force user`, `write list` and similar.
 - **Rotate a password:** set `credential_rotation = { "samba-<name>" = 1 }`
   in your tfvars, run `scripts/apply.sh`, then push with
   `-e samba_set_passwords=true`.
