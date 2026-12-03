@@ -107,8 +107,8 @@ What the playbook does:
   in a container's SSH config can never lock you out of it. It sets root's
   password, adds the guest's own SSH key next to the existing ones, and turns
   off password SSH. Containers need `python3` installed.
-- **The Fedora VM** is reached over SSH with your current access and gets the
-  same treatment.
+- **The Fedora VM** is reached over SSH as your own login (machine-setup's
+  image turns root SSH off), with sudo, and gets the same treatment.
 - **The Proxmox node:** the play connects with password auth turned off, so
   it can't even start unless your SSH key works. Then it applies the
   break-glass key list (below), makes SSH key-only, and sets root@pam's

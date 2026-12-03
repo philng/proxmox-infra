@@ -1,0 +1,177 @@
+# Install media for the VMs, on the node's `local` directory storage
+# (/var/lib/vz, plain files, never a data pool). Safe to re-run: what's
+# already there is left alone, and the kickstart disk is only rebuilt when
+# its content changes.
+#
+# Run before the scripts/apply.sh that creates the VMs:
+#   VIA_LAN=1 ansible-playbook playbooks/vm-media.yml
+#
+#   - Home Assistant OS: its disk image (playbooks/haos-image.yml).
+#   - Fedora: the network installer, and a kickstart disk labelled OEMDRV,
+#     which Fedora's installer reads on its own (group_vars/all/fedora.yml).
+
+- name: Home Assistant OS image
+  ansible.builtin.import_playbook: haos-image.yml
+
+- name: Fedora installer and kickstart disk
+  hosts: proxmox
+  # Ansible logs in as root here, and Proxmox has no sudo, so no become.
+  vars:
+    fedora_installer_path: "{{ fedora_iso_dir }}/{{ fedora_installer_iso }}"
+    fedora_kickstart_path: "{{ fedora_iso_dir }}/{{ fedora_kickstart_image }}"
+    fedora_kickstart_dir: /var/lib/proxmox-infra/fedora-kickstart
+  tasks:
+    - name: Check whether the installer is already there
+      ansible.builtin.stat:
+        path: "{{ fedora_installer_path }}"
+      register: fedora_installer_stat
+
+    - name: Fetch the installer
+      when: not fedora_installer_stat.stat.exists
+      block:
+        - name: List Fedora releases
+          ansible.builtin.uri:
+            url: "{{ fedora_installer_mirror }}/"
+            return_content: true
+          register: fedora_releases
+          when: fedora_installer_release | string == 'latest'
+          check_mode: false
+
+        - name: Pick the release
+          ansible.builtin.set_fact:
+            fedora_release: >-
+              {{ (fedora_releases.content | regex_findall('href="([0-9]+)/"') | map('int') | max)
+                 if fedora_installer_release | string == 'latest' else fedora_installer_release }}
+
+        - name: List that release's installer images
+          ansible.builtin.uri:
+            url: "{{ fedora_installer_mirror }}/{{ fedora_release }}/Everything/x86_64/iso/"
+            return_content: true
+          register: fedora_iso_index
+          check_mode: false
+
+        - name: Find the network installer and its checksum file
+          ansible.builtin.set_fact:
+            fedora_iso_name: "{{ fedora_iso_index.content | regex_findall('href=\"(Fedora-Everything-netinst-x86_64-[^\"]+\\.iso)\"') | first | default('') }}"
+            fedora_checksum_name: "{{ fedora_iso_index.content | regex_findall('href=\"(Fedora-Everything-[^\"]*-CHECKSUM)\"') | first | default('') }}"
+
+        - name: Both must be listed
+          ansible.builtin.assert:
+            that:
+              - fedora_iso_name | length > 0
+              - fedora_checksum_name | length > 0
+            fail_msg: >-
+              No network installer listed for Fedora {{ fedora_release }} at
+              {{ fedora_installer_mirror }}. Set fedora_installer_release in
+              inventory/group_vars/all/fedora.yml to a release that has one.
+            quiet: true
+
+        - name: Read the checksum file
+          ansible.builtin.uri:
+            url: "{{ fedora_installer_mirror }}/{{ fedora_release }}/Everything/x86_64/iso/{{ fedora_checksum_name }}"
+            return_content: true
+          register: fedora_checksums
+          check_mode: false
+
+        - name: Find the installer's SHA-256
+          ansible.builtin.set_fact:
+            fedora_iso_sha256: >-
+              {{ fedora_checksums.content
+                 | regex_search('SHA256 \(' ~ (fedora_iso_name | regex_escape) ~ '\) = ([0-9a-f]{64})', '\1')
+                 | default([''], true) | first }}
+
+        - name: The checksum must be there
+          ansible.builtin.assert:
+            that: fedora_iso_sha256 | length == 64
+            fail_msg: "{{ fedora_checksum_name }} has no SHA-256 for {{ fedora_iso_name }}."
+            quiet: true
+
+        # Downloaded to a temporary name and checked before it gets the name tofu uses.
+        - name: Download {{ fedora_iso_name }}
+          ansible.builtin.get_url:
+            url: "{{ fedora_installer_mirror }}/{{ fedora_release }}/Everything/x86_64/iso/{{ fedora_iso_name }}"
+            dest: "{{ fedora_installer_path }}.part"
+            checksum: "sha256:{{ fedora_iso_sha256 }}"
+            mode: "0644"
+            timeout: 120
+
+        - name: Give it the name tofu uses
+          ansible.builtin.command:
+            cmd: mv '{{ fedora_installer_path }}.part' '{{ fedora_installer_path }}'
+            creates: "{{ fedora_installer_path }}"
+
+    - name: Fetch your SSH keys from GitHub
+      ansible.builtin.uri:
+        url: "https://github.com/{{ admin_user_github_keys }}.keys"
+        return_content: true
+        timeout: 15
+      delegate_to: localhost
+      run_once: true
+      register: fedora_github_keys
+      check_mode: false # a read-only GET; the preview needs the keys too
+
+    - name: Collect the keys
+      ansible.builtin.set_fact:
+        fedora_ssh_keys: >-
+          {{ (fedora_github_keys.content.splitlines() | map('trim')
+              | select('match', '^(ssh-|ecdsa-|sk-)') | list) + admin_user_extra_keys }}
+
+    - name: GitHub must answer with at least one key
+      ansible.builtin.assert:
+        that: fedora_ssh_keys | length > 0
+        fail_msg: >-
+          https://github.com/{{ admin_user_github_keys }}.keys has no keys, so you
+          couldn't log in to the Fedora VM. Add one on GitHub. Nothing was changed.
+        quiet: true
+
+    # genisoimage comes with Proxmox (it builds the cloud-init disks).
+    - name: Is genisoimage there?
+      ansible.builtin.stat:
+        path: /usr/bin/genisoimage
+      register: genisoimage_bin
+
+    - name: Install genisoimage
+      ansible.builtin.apt:
+        name: genisoimage
+        state: present
+      when: not genisoimage_bin.stat.exists
+
+    - name: Kickstart folder
+      ansible.builtin.file:
+        path: "{{ fedora_kickstart_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Kickstart file
+      ansible.builtin.template:
+        src: fedora-kickstart.cfg.j2
+        dest: "{{ fedora_kickstart_dir }}/ks.cfg"
+        mode: "0600"
+      register: fedora_ks
+
+    - name: Is the kickstart disk there?
+      ansible.builtin.stat:
+        path: "{{ fedora_kickstart_path }}"
+      register: fedora_ks_iso
+
+    # The installer looks for ks.cfg on any disk with the volume label OEMDRV.
+    - name: Build the kickstart disk
+      ansible.builtin.command:
+        argv:
+          - genisoimage
+          - -quiet
+          - -V
+          - OEMDRV
+          - -J
+          - -r
+          - -o
+          - "{{ fedora_kickstart_path }}"
+          - "{{ fedora_kickstart_dir }}/ks.cfg"
+      when: fedora_ks.changed or not fedora_ks_iso.stat.exists
+      changed_when: true
+
+    - name: Kickstart disk permissions
+      ansible.builtin.file:
+        path: "{{ fedora_kickstart_path }}"
+        mode: "0644"
+      when: not ansible_check_mode

@@ -1,10 +1,11 @@
 # proxmox-infra
 
 Infrastructure for my Proxmox homelab: the node and its guests
-(fileserver, AdGuard, Home Assistant OS; Fedora server on hold). The goal is to
+(fileserver, AdGuard, Home Assistant OS, a Fedora server). The goal is to
 rebuild an almost identical setup with minimal manual work: see
 [Rebuilding from scratch](#rebuilding-from-scratch). App config for the Fedora server lives
-in its own repo; this repo only owns the *machine*.
+in its own repo ([machine-setup](https://github.com/philng/machine-setup)); this
+repo builds the *machine* and runs machine-setup in it.
 
 ```
 tofu/      VM/LXC definitions (OpenTofu + bpg/proxmox provider)
@@ -105,7 +106,7 @@ One command per batch of guests, using the names they have in Proxmox:
 
 ```sh
 source scripts/load-secrets.sh
-scripts/adopt-guests.sh adguard fileserver   # add fedora when you're ready
+scripts/adopt-guests.sh adguard fileserver
 ```
 
 It looks up the VMIDs through the API, generates the resource code into
@@ -162,24 +163,52 @@ the LAN. See [docs/BITWARDEN.md](docs/BITWARDEN.md#break-glass-ssh).
 Package upgrades only run with `--tags updates`, because they bring new
 kernels and ZFS modules. Snapshot first and reboot afterwards.
 
-## Home Assistant OS
+## VMs: Home Assistant OS and Fedora
 
-Defined in `tofu/haos.tf` (q35, UEFI, 2 cores, 4 GB RAM, 32 GB disk on
-`local-zfs`). It's off until you turn it on, so no apply creates it by
-surprise. Proxmox can't unpack the `.xz` image itself, so:
+Both are defined in code and off until you say yes: `scripts/bootstrap.sh`
+(through `setup-bitwarden.sh`) asks once whether to create each and saves the
+answer to `.env` (`TF_VAR_haos_enabled`, `TF_VAR_fedora_enabled`; change it
+later with `scripts/env-set.sh`). Then:
 
 ```sh
-cd ansible && ansible-playbook playbooks/haos-image.yml   # image -> local:iso
-cd .. && scripts/token-role.sh guests                     # the read-only token can't create VMs
-scripts/env-set.sh TF_VAR_haos_enabled true                # idempotent
-scripts/apply.sh
+scripts/token-role.sh guests                              # the read-only token can't create VMs
+cd ansible && VIA_LAN=1 ansible-playbook playbooks/vm-media.yml   # install media -> local:iso
+cd .. && scripts/apply.sh                                 # creates the VMs
+cd ansible && VIA_LAN=1 ansible-playbook playbooks/fedora.yml     # finishes Fedora
 ```
 
-This needs the `TofuGuests` token, not the read-only one
-(`scripts/token-role.sh guests`). The disk import
-runs over the provider's root SSH connection to the node. The image version
-lives in `ansible/inventory/group_vars/proxmox/haos.yml` and only matters for
-the first boot: HAOS updates itself afterwards.
+**Home Assistant OS** (`tofu/haos.tf`): VM 110, q35, UEFI, 2 cores, 4 GB
+RAM, 32 GB disk on `local-zfs`. Proxmox can't unpack HAOS's `.xz` image, so
+`vm-media.yml` (via `haos-image.yml`) does, and tofu imports it over the
+provider's root SSH connection to the node. The version in
+`ansible/inventory/group_vars/proxmox/haos.yml` only matters for the first
+boot: HAOS updates itself afterwards. Onboarding is in its web UI, with the
+owner password tofu put in Bitwarden (`haos/owner-password`).
+
+**Fedora server** (`tofu/fedora.tf`, settings in
+`ansible/inventory/group_vars/all/fedora.yml`): VM 111, 4 cores, 8 GB RAM,
+64 GB disk, fixed MAC, static IP 192.168.1.22. It's installed unattended
+with [machine-setup](https://github.com/philng/machine-setup)'s server image
+(`ghcr.io/philng/machine-setup-sway:server`):
+
+1. `vm-media.yml` downloads Fedora's network installer (checked against
+   Fedora's CHECKSUM file) and builds a small kickstart image labelled
+   `OEMDRV`, which tofu attaches as a second 1 GB disk and the installer
+   reads on its own. The kickstart installs the
+   image straight from the registry, makes your login with your GitHub SSH
+   keys, and holds no passwords.
+2. `apply.sh` creates the VM. It boots the installer, installs (10 to 20
+   minutes) and restarts into the disk.
+3. `fedora.yml` waits for it, sets your password from Bitwarden, joins
+   Tailscale, then clones machine-setup and runs its `bootstrap.sh
+   --profile server` as you, which is how machine-setup expects to be run.
+   Because the VM already runs machine-setup's image, bootstrap.sh skips its
+   image switch and goes straight to the per-user setup (zsh, dotfiles, mise,
+   Claude Code, your SSH keys, Sway with VNC over Tailscale). For no desktop,
+   add `--headless` to `machine_setup_args` in `fedora.yml`'s settings.
+
+Re-running `fedora.yml` pulls machine-setup and runs bootstrap.sh again,
+which changes nothing when nothing changed.
 
 ## Rebuilding from scratch
 
@@ -196,6 +225,13 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    Bitwarden web app, once ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup)).
 4. Create the Tailscale OAuth credential in the admin console, once
    ([docs/TAILSCALE.md](docs/TAILSCALE.md)).
+5. Home Assistant: onboarding in its web UI (or restore one of its own
+   backups), and its Tailscale add-on. HAOS can't be set up from outside.
+6. Fedora: what machine-setup itself leaves to you, once: run `claude` to
+   sign in to Claude Code, and in the desktop (VNC over Tailscale) install
+   IntelliJ from JetBrains Toolbox. After rebuilding the VM, forget its old
+   SSH host key first (`ssh-keygen -R 192.168.1.22`, and the same for
+   `fedora.<tailnet>.ts.net`).
 
 **Then, in order**
 ```sh
@@ -204,8 +240,9 @@ scripts/doctor.sh                    # read-only check, prints fixes
 scripts/token-role.sh guests         # let tofu create guests (no storage rights)
 cd ansible
 VIA_LAN=1 ansible-playbook playbooks/lxc-template.yml   # Debian template for the containers
+VIA_LAN=1 ansible-playbook playbooks/vm-media.yml       # HAOS image, Fedora installer + kickstart
 cd ..
-scripts/apply.sh                     # secrets, tailnet policy, MagicDNS, creates fileserver + adguard
+scripts/apply.sh                     # secrets, tailnet policy, MagicDNS, creates the guests and VMs
 cd ansible
 VIA_LAN=1 ansible-playbook playbooks/proxmox-host.yml   # repos, root keys, key-only SSH
 VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml     # bind mounts, Samba/NFS, AdGuard Home
@@ -213,6 +250,7 @@ VIA_LAN=1 ansible-playbook playbooks/users.yml          # your login everywhere
 VIA_LAN=1 ansible-playbook playbooks/tailscale.yml      # join the tailnet
 VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, NFS, AdGuard configs
+VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora: login, Tailscale, machine-setup
 ```
 
 How the containers get built: `tofu/guests.tf` creates fileserver (CT 100)
@@ -241,7 +279,8 @@ login and SSH keys on every machine; every password and key (made by tofu,
 kept in Bitwarden); the Tailscale policy, MagicDNS and auth key; the
 guest definitions (`tofu/guests.tf`), their OS template, bind mounts and
 the packages inside (Samba, NFS, AdGuard Home); the Samba, NFS and AdGuard configs and
-Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition.
+Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition;
+the Fedora VM, its unattended install and its machine-setup run.
 
 **Not captured yet:**
 - **ZFS pools and the data on them.** Restore them from your own backups.
@@ -249,7 +288,7 @@ Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition.
   access ([docs/NETWORK.md](docs/NETWORK.md)).
 - **Home Assistant's own setup.** The VM is defined, but restore Home
   Assistant from one of its own backups.
-- **hermesagent and fedora.** Both are on hold and not managed here.
+- **hermesagent.** On hold and not managed here.
 - **UniFi.** Its DHCP reservations and DNS records are entered by hand from
   `dns/hosts.json`.
 

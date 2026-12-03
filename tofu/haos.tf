@@ -1,8 +1,8 @@
 # Home Assistant OS VM.
 #
-# Off until you set haos_enabled = true (e.g. TF_VAR_haos_enabled=true in
-# .env), so no apply creates a VM by surprise. Before turning it on:
-#   1. ansible-playbook playbooks/haos-image.yml   (puts the image on the node)
+# Off until haos_enabled is true (scripts/setup-bitwarden.sh asks and saves
+# TF_VAR_haos_enabled to .env), so no apply creates a VM by surprise. Before turning it on:
+#   1. ansible-playbook playbooks/vm-media.yml   (puts the image on the node)
 #   2. Use the TofuGuests token (docs/SAFETY.md). The read-only token can't
 #      create VMs.
 # The image version comes from ansible/inventory/group_vars/proxmox/haos.yml.

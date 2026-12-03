@@ -5,7 +5,7 @@
 # directory (plain files under /var/lib/vz, not ZFS). tofu/haos.tf then
 # imports it into a new disk on the VM storage.
 #
-# Run before the first `tofu apply` that creates the HAOS VM:
+# Run before the first `tofu apply` that creates the HAOS VM (vm-media.yml runs it too):
 #   ansible-playbook playbooks/haos-image.yml
 - name: Home Assistant OS image
   hosts: proxmox

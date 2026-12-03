@@ -7,7 +7,7 @@
 # then apply and run the rotation playbook.
 
 variable "guest_credentials" {
-  description = "Guests that get their own root password and SSH key. Add a guest (e.g. \"fedora\") once it exists."
+  description = "Guests that get their own root password and SSH key. fedora joins automatically when fedora_enabled is true."
   type        = set(string)
   default     = ["fileserver", "adguard"]
 }
@@ -19,13 +19,15 @@ variable "credential_rotation" {
 }
 
 locals {
-  managed_note = "Managed by OpenTofu (proxmox-infra). Don't edit here: bump credential_rotation instead."
+  # The Fedora VM gets its credentials once it's turned on (tofu/fedora.tf).
+  guest_credentials = setunion(var.guest_credentials, var.fedora_enabled ? ["fedora"] : [])
+  managed_note      = "Managed by OpenTofu (proxmox-infra). Don't edit here: bump credential_rotation instead."
 }
 
 # --- Guests -----------------------------------------------------------------
 
 resource "random_password" "guest" {
-  for_each         = var.guest_credentials
+  for_each         = local.guest_credentials
   length           = 32
   override_special = "-_.,:+=@%"
   keepers = {
@@ -34,7 +36,7 @@ resource "random_password" "guest" {
 }
 
 resource "tls_private_key" "guest" {
-  for_each  = var.guest_credentials
+  for_each  = local.guest_credentials
   algorithm = "ED25519"
 
   lifecycle {
@@ -43,7 +45,7 @@ resource "tls_private_key" "guest" {
 }
 
 resource "bitwarden-secrets_secret" "guest_password" {
-  for_each   = var.guest_credentials
+  for_each   = local.guest_credentials
   key        = "guest/${each.key}/password"
   value      = random_password.guest[each.key].result
   project_id = local.bw_project_id
@@ -51,7 +53,7 @@ resource "bitwarden-secrets_secret" "guest_password" {
 }
 
 resource "bitwarden-secrets_secret" "guest_ssh_private_key" {
-  for_each   = var.guest_credentials
+  for_each   = local.guest_credentials
   key        = "guest/${each.key}/ssh-private-key"
   value      = tls_private_key.guest[each.key].private_key_openssh
   project_id = local.bw_project_id
@@ -59,7 +61,7 @@ resource "bitwarden-secrets_secret" "guest_ssh_private_key" {
 }
 
 resource "bitwarden-secrets_secret" "guest_ssh_public_key" {
-  for_each   = var.guest_credentials
+  for_each   = local.guest_credentials
   key        = "guest/${each.key}/ssh-public-key"
   value      = trimspace(tls_private_key.guest[each.key].public_key_openssh)
   project_id = local.bw_project_id
@@ -186,7 +188,7 @@ resource "local_file" "ansible_bitwarden_ids" {
     yamlencode({
       bitwarden_ids = merge(
         {
-          for g in var.guest_credentials : g => {
+          for g in local.guest_credentials : g => {
             password        = bitwarden-secrets_secret.guest_password[g].id
             ssh_private_key = bitwarden-secrets_secret.guest_ssh_private_key[g].id
             ssh_public_key  = bitwarden-secrets_secret.guest_ssh_public_key[g].id

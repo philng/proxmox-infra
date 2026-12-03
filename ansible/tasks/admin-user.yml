@@ -75,7 +75,7 @@
   ansible.builtin.user:
     name: "{{ admin_user }}"
     uid: "{{ admin_user_uid if (admin_user_uid is defined and ansible_facts.getent_passwd[admin_user] is none) else omit }}"
-    shell: /bin/bash
+    shell: "{{ admin_user_shell | default('/bin/bash') }}"
     create_home: true
     groups: ["{{ admin_sudo_group }}"]
     append: true
