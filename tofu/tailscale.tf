@@ -10,13 +10,21 @@
 #   - The tests block is checked by Tailscale on every update; a policy that
 #     breaks these promises is rejected.
 #
-# Credentials: an OAuth client with the "policy_file" scope, stored in
-# Bitwarden as tailscale/oauth-client-id and tailscale/oauth-client-secret.
+# Credentials: an OAuth client stored in Bitwarden as
+# tailscale/oauth-client-id and tailscale/oauth-client-secret, with scopes
+#   policy_file             always
+#   auth_keys (tag:homelab) and dns   when tailscale_manage_keys_and_dns = true
 
 variable "tailscale_owner" {
   description = "Your Tailscale login, e.g. philng@github or you@gmail.com (admin console > Users)"
   type        = string
   default     = "philng@github"
+}
+
+variable "tailscale_manage_keys_and_dns" {
+  description = "Let tofu turn on MagicDNS and create the tag:homelab auth key (stored in Bitwarden as tailscale/auth-key). Needs the auth_keys and dns scopes on the OAuth client."
+  type        = bool
+  default     = true
 }
 
 variable "homelab_ports" {
@@ -46,7 +54,7 @@ data "bitwarden-secrets_secret" "tailscale_oauth_client_secret" {
 provider "tailscale" {
   oauth_client_id     = data.bitwarden-secrets_secret.tailscale_oauth_client_id.value
   oauth_client_secret = data.bitwarden-secrets_secret.tailscale_oauth_client_secret.value
-  scopes              = ["policy_file"]
+  scopes              = concat(["policy_file"], var.tailscale_manage_keys_and_dns ? ["auth_keys", "dns"] : [])
   tailnet             = "-" # the tailnet the OAuth client belongs to
 }
 
@@ -109,4 +117,36 @@ resource "tailscale_acl" "policy" {
   acl                        = jsonencode(local.tailnet_policy)
   overwrite_existing_content = true
   reset_acl_on_destroy       = false
+}
+
+# --- MagicDNS and the auth key (tailscale_manage_keys_and_dns) --------------
+
+resource "tailscale_dns_preferences" "this" {
+  count     = var.tailscale_manage_keys_and_dns ? 1 : 0
+  magic_dns = true
+}
+
+# Reusable, pre-approved, tagged key for joining homelab machines. Tagged
+# machines don't expire; only this key does, and the next apply after it
+# expires makes a new one and updates Bitwarden.
+resource "tailscale_tailnet_key" "homelab" {
+  count               = var.tailscale_manage_keys_and_dns ? 1 : 0
+  description         = "proxmox-infra homelab"
+  reusable            = true
+  ephemeral           = false
+  preauthorized       = true
+  tags                = [local.homelab]
+  expiry              = 7776000 # 90 days
+  recreate_if_invalid = "always"
+
+  # The tag has to exist in the policy before a key can use it.
+  depends_on = [tailscale_acl.policy]
+}
+
+resource "bitwarden-secrets_secret" "tailscale_auth_key" {
+  count      = var.tailscale_manage_keys_and_dns ? 1 : 0
+  key        = "tailscale/auth-key"
+  value      = tailscale_tailnet_key.homelab[0].key
+  project_id = local.bw_project_id
+  note       = "Joins homelab machines to the tailnet (tag:homelab). ${local.managed_note}"
 }

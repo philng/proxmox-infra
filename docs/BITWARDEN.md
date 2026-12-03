@@ -8,6 +8,8 @@ read from, or written to, one Secrets Manager project.
 |---|---|---|
 | `proxmox/api-token` | you, once | tofu (bpg provider) |
 | `tofu/state-passphrase` | you, once | encrypts tofu state and plans |
+| `tailscale/oauth-client-id`, `-secret` | you, via setup-bitwarden.sh | tofu (tailnet policy, DNS, auth key) |
+| `tailscale/auth-key` | tofu | Ansible joins machines to the tailnet |
 | `guest/<name>/password` | tofu | root password inside each guest |
 | `guest/<name>/ssh-private-key`, `ssh-public-key` | tofu | per-guest SSH login |
 | `pve/root-password` | tofu | root@pam on the node (web UI, console) |
@@ -40,8 +42,8 @@ PVE_SSH=root@pve scripts/setup-bitwarden.sh   # also creates the Proxmox token
 `setup-bitwarden.sh` asks for the access token and the Proxmox URL and saves
 them in `.env` (mode 600). It then creates the `proxmox-infra` project (a
 machine account gets access to projects it creates), saves the organization
-ID, generates `tofu/state-passphrase`, stores `proxmox/api-token`, and asks
-for the Tailscale secrets. With `PVE_SSH` set it creates the read-only
+ID, generates `tofu/state-passphrase`, stores `proxmox/api-token`, asks for
+the Tailscale OAuth client, and fills in your tailnet name. With `PVE_SSH` set it creates the read-only
 Proxmox token on the node over SSH (README step 1). Without it, it asks you
 to paste the token. Enter skips any secret. Re-run the script to add skipped
 ones: it never overwrites an existing secret.
