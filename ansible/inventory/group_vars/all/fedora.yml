@@ -1,0 +1,56 @@
+# Fedora server VM. Single source of truth: tofu/fedora.tf reads this file
+# too, and so do playbooks/vm-media.yml (installer + kickstart) and
+# playbooks/fedora.yml (machine-setup).
+#
+# How it's built, with nothing typed by hand:
+#   1. vm-media.yml puts Fedora's network installer and a small kickstart
+#      disk (volume label OEMDRV, which the installer reads by itself) in
+#      the node's `local` ISO storage.
+#   2. scripts/apply.sh creates the VM with both attached. It boots the
+#      installer, which installs fedora_image (your machine-setup server
+#      image) straight from the registry, makes your login with your GitHub
+#      SSH keys, and reboots into it.
+#   3. playbooks/fedora.yml sets your password, joins Tailscale, then runs
+#      machine-setup's bootstrap.sh in the VM, as machine-setup expects.
+
+fedora_vm_id: 111
+fedora_hostname: fedora
+fedora_cores: 4
+fedora_memory_mb: 8192
+fedora_disk_gb: 64
+# Fixed, so UniFi can keep a reservation and a rebuild looks the same.
+fedora_mac: "BC:24:11:43:65:31"
+
+# Static address, set by the installer. Pick one that's free on the LAN.
+fedora_ip: 192.168.1.22
+fedora_netmask: 255.255.255.0
+fedora_gateway: 192.168.1.1
+fedora_nameservers: [192.168.1.1]
+fedora_timezone: America/Los_Angeles
+
+# What the installer puts on the disk: machine-setup's server image
+# (github.com/philng/machine-setup, bootc/). bootstrap.sh then sees the
+# machine is already on it and skips its own rebase-and-restart step.
+fedora_image: ghcr.io/philng/machine-setup-sway:server
+
+# Installer ISO. "latest" picks the newest Fedora release at download time;
+# it's only used to run the installer, so it needn't match the image's
+# release. Downloaded once (checked against Fedora's CHECKSUM file) and kept
+# under a stable name that tofu attaches.
+fedora_installer_release: latest
+fedora_installer_mirror: https://download.fedoraproject.org/pub/fedora/linux/releases
+fedora_iso_storage: local
+fedora_iso_dir: /var/lib/vz/template/iso
+fedora_installer_iso: fedora-netinst.iso
+fedora_kickstart_iso: fedora-kickstart.iso
+
+# machine-setup, run in the VM as your login (playbooks/fedora.yml).
+machine_setup_repo: https://github.com/philng/machine-setup.git
+machine_setup_version: main
+# bootstrap.sh's own options. The server profile with no --gui/--headless
+# gets Sway with VNC over Tailscale (machine-setup's default for a server
+# with a desktop). Add "--headless" for no desktop apps.
+machine_setup_args: ["--profile", "server"]
+# machine-setup's vars/local.yml in the VM (it normally asks for these).
+machine_setup_local_vars:
+  github_user: "{{ admin_user_github_keys }}"

@@ -31,8 +31,8 @@ all:
         # VMs are reached over SSH: Tailscale first, LAN as the fallback.
         vms:
           hosts:
-            # Uncomment once the fedora VM exists (and add "fedora" to
-            # guest_credentials in your tfvars). Its apps are configured by
-            # its own repo; this repo only manages its login and Tailscale.
-            # fedora:
-            #   ansible_host: "{{ '192.168.1.22' if via_lan else 'fedora.' ~ tailscale_tailnet }}"
+            # scripts/setup-bitwarden.sh turns this on in your hosts.yml when
+            # TF_VAR_fedora_enabled is true (its address and login are in
+            # host_vars/fedora). Its apps come from machine-setup
+            # (playbooks/fedora.yml).
+            # fedora: {}

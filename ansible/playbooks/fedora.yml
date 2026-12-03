@@ -1,0 +1,124 @@
+# Finish the Fedora server VM after scripts/apply.sh has created it, then
+# keep it in line. Safe to re-run.
+#
+#   source scripts/load-secrets.sh && cd ansible
+#   VIA_LAN=1 ansible-playbook playbooks/fedora.yml   # first time (before Tailscale)
+#   ansible-playbook playbooks/fedora.yml             # afterwards
+#
+# 1. Waits for the unattended install to finish (it reboots into the disk).
+# 2. Your login: password from Bitwarden, exact GitHub keys, then removes the
+#    installer's temporary passwordless sudo.
+# 3. Joins the tailnet (tag:homelab, Tailscale SSH).
+# 4. Clones machine-setup and runs its bootstrap.sh as you, the way its
+#    README says, with vars/local.yml written from group_vars/all/fedora.yml.
+#    bootstrap.sh is non-interactive here (no terminal), so it asks nothing.
+
+- name: Fedora server VM
+  hosts: fedora
+  become: true
+  gather_facts: false
+  vars:
+    machine_setup_dir: "/home/{{ admin_user }}/machine-setup"
+    machine_setup_sudoers: /etc/sudoers.d/zz-proxmox-infra-machine-setup
+  tasks:
+    # The installer runs for 10-20 minutes after the VM is created.
+    - name: Wait for the install to finish and SSH to answer
+      ansible.builtin.wait_for_connection:
+        timeout: 3600
+        sleep: 15
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+    - name: This must be the machine-setup image
+      ansible.builtin.stat:
+        path: /run/ostree-booted
+      register: fedora_ostree
+
+    - name: Check the image
+      ansible.builtin.assert:
+        that: fedora_ostree.stat.exists
+        fail_msg: "{{ inventory_hostname }} isn't an ostree (Atomic) system; was it installed from the kickstart?"
+        quiet: true
+
+    - name: Your login (password, sudo group, exact GitHub keys)
+      ansible.builtin.import_tasks: ../tasks/admin-user.yml
+
+    - name: Remove the installer's temporary passwordless sudo
+      ansible.builtin.file:
+        path: /etc/sudoers.d/zz-proxmox-infra-firstboot
+        state: absent
+
+    - name: Tailscale
+      ansible.builtin.import_tasks: ../tasks/tailscale.yml
+
+    - name: Clone machine-setup
+      become: false
+      ansible.builtin.git:
+        repo: "{{ machine_setup_repo }}"
+        dest: "{{ machine_setup_dir }}"
+        version: "{{ machine_setup_version }}"
+        update: true
+
+    # What bootstrap.sh would ask on a first run (it skips questions without
+    # a terminal). Kept in step with group_vars/all/fedora.yml.
+    - name: Write machine-setup's vars/local.yml
+      become: false
+      ansible.builtin.copy:
+        dest: "{{ machine_setup_dir }}/vars/local.yml"
+        mode: "0644"
+        content: |
+          # Written by proxmox-infra (group_vars/all/fedora.yml). Edit it there.
+          {{ machine_setup_local_vars | to_nice_yaml(indent=2) }}
+
+    # bootstrap.sh needs sudo without a password when there's no terminal
+    # (machine-setup's own test VMs run it the same way). Only for this run.
+    - name: Run machine-setup's bootstrap.sh
+      block:
+        - name: Passwordless sudo for this run only
+          ansible.builtin.copy:
+            dest: "{{ machine_setup_sudoers }}"
+            content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+            mode: "0440"
+            validate: visudo -cf %s
+
+        - name: Run bootstrap.sh {{ machine_setup_args | join(' ') }}
+          become: false
+          ansible.builtin.command:
+            argv: "{{ ['./bootstrap.sh'] + machine_setup_args }}"
+            chdir: "{{ machine_setup_dir }}"
+          register: machine_setup_run
+          changed_when: >-
+            machine_setup_run.stdout is search('changed=[1-9]')
+            or machine_setup_run.stdout is search('Switching')
+          async: 5400
+          poll: 30
+
+        # bootstrap.sh only switches images and stops when the machine isn't on
+        # the image yet (or moves it to signature-checked updates); it says to
+        # restart and run it again.
+        - name: Restart into the new image
+          ansible.builtin.reboot:
+            reboot_timeout: 1800
+          when: machine_setup_run.stdout is search('Restart \(systemctl reboot\)')
+
+        - name: Run bootstrap.sh again, after the restart
+          become: false
+          ansible.builtin.command:
+            argv: "{{ ['./bootstrap.sh'] + machine_setup_args }}"
+            chdir: "{{ machine_setup_dir }}"
+          register: machine_setup_rerun
+          changed_when: machine_setup_rerun.stdout is search('changed=[1-9]')
+          when: machine_setup_run.stdout is search('Restart \(systemctl reboot\)')
+          async: 5400
+          poll: 30
+
+      always:
+        - name: Remove the passwordless sudo again
+          ansible.builtin.file:
+            path: "{{ machine_setup_sudoers }}"
+            state: absent
+
+    - name: What machine-setup did
+      ansible.builtin.debug:
+        msg: "{{ (machine_setup_rerun.stdout_lines | default(machine_setup_run.stdout_lines, true) | default([]))[-12:] }}"

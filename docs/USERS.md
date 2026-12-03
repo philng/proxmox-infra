@@ -24,7 +24,8 @@ VIA_LAN=1 ansible-playbook playbooks/users.yml
 
 What it does on each machine:
 - makes `philng` (or keeps the existing account, its UID and files), with
-  a bash shell and the `sudo` group (`wheel` on Fedora)
+  a bash shell (zsh on the Fedora VM, which machine-setup sets up) and the
+  `sudo` group (`wheel` on Fedora)
 - sets its password from Bitwarden. sudo asks for it unless you set
   `admin_user_sudo_nopasswd: true`
 - writes `~philng/.ssh/authorized_keys` with exactly the keys on

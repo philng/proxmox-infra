@@ -24,6 +24,9 @@
 #   - fills in your tailnet name and your Tailscale login (the policy owner)
 #     from the Tailscale app on this computer
 #     (ansible/inventory/group_vars/all/tailscale.yml and the Proxmox URL)
+#   - asks once whether to create the Home Assistant OS and Fedora VMs, saves
+#     the answers to .env (TF_VAR_haos_enabled, TF_VAR_fedora_enabled) and
+#     turns fedora on or off in ansible/inventory/hosts.yml to match
 set -euo pipefail
 
 eu=0
@@ -160,31 +163,6 @@ elif [[ -z "$ts_owner" ]]; then
 fi
 unset ts_login ts_owner
 
-# --- Guests on hold --------------------------------------------------------
-# fedora is on hold: comment it out of an existing hosts.yml so playbooks
-# don't try to reach it. Uncomment it there when it exists. Safe to re-run.
-inv_file="$repo/ansible/inventory/hosts.yml"
-if [[ -f "$inv_file" ]] && grep -qE '^ {12}fedora:[[:space:]]*$' "$inv_file"; then
-  python3 -I - "$inv_file" <<'PY'
-import re, sys
-path = sys.argv[1]
-lines = open(path).read().splitlines()
-out, inside = [], False
-for line in lines:
-    if re.match(r"^ {12}fedora:\s*$", line):
-        inside = True
-        out.append("            # fedora:  (on hold; uncomment when the VM exists)")
-        continue
-    if inside and re.match(r"^ {14}\S", line):
-        out.append("            # " + line.strip())
-        continue
-    inside = False
-    out.append(line)
-open(path, "w").write("\n".join(out) + "\n")
-PY
-  step "fedora is on hold: commented out of ansible/inventory/hosts.yml"
-fi
-
 # Proxmox answers /api2/json/version with 401 when reachable and not logged in.
 api_status() { # $1 = host, $2 = extra curl flag (-k or empty)
   # shellcheck disable=SC2086
@@ -249,6 +227,73 @@ if [[ -z "$endpoint" || "$endpoint" == *tail0000* ]]; then
   done
   save_node "$host"
 fi
+# --- VMs: Home Assistant OS and Fedora -------------------------------------
+# Asked once each; the answer is saved to .env (TF_VAR_haos_enabled,
+# TF_VAR_fedora_enabled), so tofu creates the VM on the next apply. Change
+# an answer later with scripts/env-set.sh. Then the fedora entry in
+# ansible/inventory/hosts.yml is turned on or off to match. Safe to re-run.
+vm_choice() { # $1 = variable, $2 = question
+  local cur ans
+  cur=$(env_get "$1")
+  [[ "$cur" == true || "$cur" == false ]] && return 0
+  read -r -p "    $2 [Y/n] " ans </dev/tty
+  if [[ "$ans" =~ ^[Nn] ]]; then env_set "$1" false; else env_set "$1" true; fi
+  echo "    Saved to .env as $1."
+}
+if [[ -z "$(env_get TF_VAR_haos_enabled)" || -z "$(env_get TF_VAR_fedora_enabled)" ]]; then
+  step "VMs"
+  vm_choice TF_VAR_haos_enabled "Create the Home Assistant OS VM?"
+  vm_choice TF_VAR_fedora_enabled "Create the Fedora server VM (set up by machine-setup)?"
+fi
+inv_file="$repo/ansible/inventory/hosts.yml"
+[[ -f "$inv_file" ]] || cp "$repo/ansible/inventory/hosts.yml.example" "$inv_file"
+inv_msg=$(python3 -I - "$inv_file" "$(env_get TF_VAR_fedora_enabled)" <<'PY'
+import re, sys
+path, enabled = sys.argv[1], sys.argv[2] == "true"
+lines = open(path).read().splitlines()
+active = re.compile(r"^ {12}fedora:")
+out, i, changed = [], 0, False
+while i < len(lines):
+    line = lines[i]
+    if active.match(line):
+        # An active entry, maybe with its own settings below it.
+        j = i + 1
+        while j < len(lines) and re.match(r"^ {14}\S", lines[j]):
+            j += 1
+        if enabled:
+            out.append("            fedora: {}")
+            changed |= lines[i:j] != ["            fedora: {}"]
+        else:
+            out.append("            # fedora: {}  (off: TF_VAR_fedora_enabled isn't true)")
+            changed = True
+        i = j
+        continue
+    if enabled and re.match(r"^ {12}#\s*fedora:", line):
+        # An older commented-out entry and its commented settings: dropped.
+        i += 1
+        while i < len(lines) and re.match(r"^ {12}#\s+ansible_host:", lines[i]):
+            i += 1
+        changed = True
+        continue
+    out.append(line)
+    i += 1
+if enabled and not any(active.match(l) for l in out):
+    for k, l in enumerate(out):
+        if re.match(r"^ {8}vms:\s*$", l) and k + 1 < len(out) and re.match(r"^ {10}hosts:\s*$", out[k + 1]):
+            out.insert(k + 2, "            fedora: {}")
+            changed = True
+            break
+    else:
+        print("WARN: couldn't find the vms group in hosts.yml; add 'fedora: {}' under vms > hosts.")
+        sys.exit(0)
+if changed:
+    open(path, "w").write("\n".join(out) + "\n")
+    print("fedora is " + ("on" if enabled else "off") + " in ansible/inventory/hosts.yml")
+PY
+)
+[[ -n "$inv_msg" ]] && step "$inv_msg"
+unset inv_msg
+
 # A PVE_SSH given on the command line wins; otherwise use the one in .env.
 if [[ -z "${PVE_SSH:-}" || -n "$node" ]]; then
   PVE_SSH=$(env_get PVE_SSH)
