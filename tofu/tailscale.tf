@@ -101,7 +101,8 @@ locals {
         action = "accept"
         src    = [local.me]
         dst    = [local.homelab]
-        users  = ["root", "autogroup:nonroot"]
+        # root, and your own login (admin_user, ansible/inventory/group_vars/all/users.yml).
+        users = ["root", local.admin_user]
       },
     ]
 
@@ -131,7 +132,8 @@ locals {
       {
         src    = local.me
         dst    = [local.homelab]
-        accept = ["root"]
+        accept = ["root", local.admin_user]
+        deny   = ["nobody"]
       },
     ]
   }

@@ -113,10 +113,13 @@
     # ([printers], [print$]) and runs the print spooler service. Drop both
     # sections and switch printing off in [global]. app-config.yml refuses
     # an smb.conf that still shares printers.
-    - name: Drop the printer shares from the repo copy
+    #
+    # [homes] goes too: Samba's default that shares every user's home folder
+    # under their own name. Shares in this repo are listed one by one.
+    - name: Drop the printer and home-folder shares from the repo copy
       ansible.builtin.replace:
         path: "{{ app_dir }}/smb.conf"
-        regexp: '(?s)^\[(printers|print\$)\][^\n]*\n.*?(?=^[ \t]*\[|\Z)'
+        regexp: '(?s)^\[(printers|print\$|homes)\][^\n]*\n.*?(?=^[ \t]*\[|\Z)'
         replace: ""
       delegate_to: localhost
 

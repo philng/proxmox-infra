@@ -13,7 +13,7 @@ variable "guest_credentials" {
 }
 
 variable "credential_rotation" {
-  description = "Bump a guest's (or \"pve-root\"/\"haos-owner\") number to generate new credentials"
+  description = "Bump a guest's (or \"pve-root\"/\"haos-owner\"/\"admin-user\") number to generate new credentials"
   type        = map(number)
   default     = {}
 }
@@ -81,6 +81,30 @@ resource "bitwarden-secrets_secret" "pve_root_password" {
   value      = random_password.pve_root.result
   project_id = local.bw_project_id
   note       = "root@pam on the Proxmox node (web UI, console). ${local.managed_note}"
+}
+
+# --- Your login (admin_user) -------------------------------------------------
+# Same name everywhere; the name lives in ansible/inventory/group_vars/all/users.yml.
+# playbooks/users.yml sets this password on the host and every guest (sudo,
+# console). Rotate with credential_rotation = { admin-user = 1 }.
+
+locals {
+  admin_user = yamldecode(file("${path.module}/../ansible/inventory/group_vars/all/users.yml")).admin_user
+}
+
+resource "random_password" "admin_user" {
+  length           = 32
+  override_special = "-_.,:+=@%"
+  keepers = {
+    rotation = lookup(var.credential_rotation, "admin-user", 0)
+  }
+}
+
+resource "bitwarden-secrets_secret" "admin_user_password" {
+  key        = "user/${local.admin_user}/password"
+  value      = random_password.admin_user.result
+  project_id = local.bw_project_id
+  note       = "${local.admin_user}'s password on the Proxmox host and every guest (sudo, console). ${local.managed_note}"
 }
 
 # --- Home Assistant OS ------------------------------------------------------
@@ -171,6 +195,7 @@ resource "local_file" "ansible_bitwarden_ids" {
         {
           pve-root      = { password = bitwarden-secrets_secret.pve_root_password.id }
           adguard_admin = { password = bitwarden-secrets_secret.adguard_admin_password.id }
+          admin_user    = { password = bitwarden-secrets_secret.admin_user_password.id }
 
           samba = {
             for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }

@@ -1,0 +1,30 @@
+# Your own login, the same name everywhere: the Proxmox host, every
+# container and VM this repo manages, the Proxmox web UI, Samba and the
+# AdGuard dashboard. OpenTofu reads this file too (tofu/credentials.tf).
+#
+#   ansible-playbook playbooks/users.yml            # make/update the login
+#   ansible-playbook playbooks/users.yml -l fedora  # one machine
+#
+# Not covered: Home Assistant OS (its own accounts, made during onboarding)
+# and anything not in inventory/hosts.yml (e.g. hermesagent).
+admin_user: philng
+
+# SSH keys for admin_user come from https://github.com/<this>.keys, plus
+# admin_user_extra_keys. The list is exact: other keys are removed.
+admin_user_github_keys: philng
+admin_user_extra_keys: []
+
+# sudo asks for the password (Bitwarden: user/<admin_user>/password).
+admin_user_sudo_nopasswd: false
+
+# Also a Proxmox web UI login (<admin_user>@pam) with the Administrator role.
+admin_user_pve_admin: true
+
+# Root SSH into the containers and VMs. Set to false once you can log in as
+# admin_user (docs/USERS.md), then run playbooks/users.yml. The Proxmox host
+# always keeps key-only root SSH: Proxmox and this repo's container access
+# use it. The containers stay reachable through the node (pct enter).
+root_ssh_in_guests: true
+
+# The AdGuard dashboard login uses the same name (app-config.yml).
+adguard_admin_user: "{{ admin_user }}"

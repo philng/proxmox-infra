@@ -1,0 +1,103 @@
+# Make admin_user (group_vars/all/users.yml) on this machine: a normal Linux
+# account in the sudo group, its password from Bitwarden, and exactly the
+# GitHub SSH keys. Nothing is written unless GitHub answered with keys.
+- name: Fetch your SSH keys from GitHub
+  ansible.builtin.uri:
+    url: "https://github.com/{{ admin_user_github_keys }}.keys"
+    return_content: true
+    timeout: 15
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: admin_github_keys
+  failed_when: false
+  check_mode: false # a read-only GET; the preview needs the keys too
+
+- name: Collect the keys
+  ansible.builtin.set_fact:
+    admin_key_list: >-
+      {{ ((admin_github_keys.content | default('')).splitlines()
+          | map('trim') | select('match', '^(ssh-|ecdsa-|sk-)') | list) + admin_user_extra_keys }}
+
+- name: GitHub must answer with at least one key
+  ansible.builtin.assert:
+    that:
+      - admin_github_keys.status | default(0) == 200
+      - admin_key_list | length > 0
+    fail_msg: >-
+      Couldn't get keys from https://github.com/{{ admin_user_github_keys }}.keys
+      (status {{ admin_github_keys.status | default('none') }}). Nothing was changed.
+    quiet: true
+
+- name: Is sudo installed?
+  ansible.builtin.stat:
+    path: /usr/bin/sudo
+  register: sudo_bin
+
+- name: Install sudo
+  ansible.builtin.package:
+    name: sudo
+    state: present
+  when: not sudo_bin.stat.exists
+
+- name: The admin group for this OS
+  ansible.builtin.set_fact:
+    admin_sudo_group: "{{ 'wheel' if ansible_facts['os_family'] == 'RedHat' else 'sudo' }}"
+
+# An existing account (e.g. a Samba user of the same name) keeps its UID,
+# home and files; it gets a login shell and the sudo group.
+- name: Your account
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    create_home: true
+    groups: ["{{ admin_sudo_group }}"]
+    append: true
+    password: >-
+      {{ lookup('bitwarden.secrets.lookup', bitwarden_ids.admin_user.password)
+         | password_hash('sha512', bitwarden_ids.admin_user.password | hash('sha256') | truncate(16, true, '')) }}
+    update_password: always
+  no_log: true
+
+- name: Passwordless sudo (only if admin_user_sudo_nopasswd)
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/90-proxmox-infra-{{ admin_user }}
+    content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+    mode: "0440"
+    validate: visudo -cf %s
+  when: admin_user_sudo_nopasswd | bool
+
+- name: No passwordless sudo otherwise
+  ansible.builtin.file:
+    path: /etc/sudoers.d/90-proxmox-infra-{{ admin_user }}
+    state: absent
+  when: not (admin_user_sudo_nopasswd | bool)
+
+- name: Find your home folder
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ admin_user }}"
+    fail_key: false # under --check a brand-new account doesn't exist yet
+
+- name: Your .ssh folder
+  ansible.builtin.file:
+    path: "{{ ansible_facts.getent_passwd[admin_user][4] }}/.ssh"
+    state: directory
+    owner: "{{ admin_user }}"
+    group: "{{ ansible_facts.getent_passwd[admin_user][2] }}"
+    mode: "0700"
+  when: ansible_facts.getent_passwd[admin_user] is not none
+
+- name: Your authorized_keys (exact list)
+  ansible.builtin.copy:
+    dest: "{{ ansible_facts.getent_passwd[admin_user][4] }}/.ssh/authorized_keys"
+    owner: "{{ admin_user }}"
+    group: "{{ ansible_facts.getent_passwd[admin_user][2] }}"
+    mode: "0600"
+    content: |
+      # Managed by proxmox-infra (Ansible). Edit keys on GitHub, not here.
+      # https://github.com/{{ admin_user_github_keys }}.keys + admin_user_extra_keys
+      {% for k in admin_key_list %}
+      {{ k }}
+      {% endfor %}
+  when: ansible_facts.getent_passwd[admin_user] is not none

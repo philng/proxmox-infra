@@ -18,6 +18,7 @@
     # -e samba_set_passwords=true also resets EXISTING users to their
     # Bitwarden password (samba/<name>/password).
     samba_set_passwords: false
+    # -e '{"samba_reset_users": ["philng"]}' resets just those users.
     # -e disable_cockpit=true switches off Cockpit's web UI (port 9090).
     # Only do this once the shares work from the repo's smb.conf.
     disable_cockpit: false
@@ -81,6 +82,18 @@
           Not allowed: {{ nfs_clients | reject('in', lan_ok) | map('regex_replace', '^$', '(everyone)') | join(', ') }}
         quiet: true
       when: (app_dir ~ '/exports') is file
+
+    - name: Samba doesn't share home folders
+      ansible.builtin.assert:
+        that: >-
+          lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
+          is not search('^[ \t]*\[homes\]', multiline=True, ignorecase=True)
+        fail_msg: >-
+          files/apps/{{ inventory_hostname }}/smb.conf has a [homes] section, which shares
+          every user's home folder. Remove it (running app-config-pull.yml again does this)
+          and list the shares you want by name.
+        quiet: true
+      when: (app_dir ~ '/smb.conf') is file
 
     - name: Samba doesn't share printers
       ansible.builtin.assert:
@@ -168,7 +181,10 @@
 
     - name: Users that need a password set, or removing
       ansible.builtin.set_fact:
-        samba_to_set: "{{ samba_wanted if samba_set_passwords | bool else samba_wanted | reject('in', samba_existing) | list }}"
+        samba_to_set: >-
+          {{ samba_wanted if samba_set_passwords | bool
+             else ((samba_wanted | reject('in', samba_existing) | list)
+                   + (samba_reset_users | default([]) | select('in', samba_wanted) | list)) | unique }}
         samba_remove: "{{ samba_absent | select('in', samba_existing) | list }}"
 
     - name: Users without a Bitwarden password
