@@ -53,7 +53,7 @@ To remove it all: delete `.venv/` and `.ansible/`, and run `mise prune`.
    passphrase, creates the read-only Proxmox API token on the node over SSH
    and stores it, and asks for the Tailscale secrets. Leave out `PVE_SSH`
    to paste the Proxmox token yourself. The token can only read; swap it for
-   the narrow `TofuGuests` role in [docs/SAFETY.md](docs/SAFETY.md#api-token)
+   the narrow `TofuGuests` role (`scripts/token-role.sh guests`, see [docs/SAFETY.md](docs/SAFETY.md#api-token))
    once you want tofu to manage guests.
 3. `source scripts/load-secrets.sh`, then `cd tofu && tofu init`, and commit
    `tofu/.terraform.lock.hcl`.
@@ -91,9 +91,7 @@ The key rules (the script enforces both):
 
 ```sh
 source scripts/load-secrets.sh              # Bitwarden -> env
-PVE_SSH=root@pve.lan scripts/pre-apply.sh   # backups + ZFS snapshot
-scripts/check-plan.sh                       # plan, refuse anything risky
-(cd tofu && tofu apply safe.tfplan)         # apply exactly that plan
+PVE_SSH=root@pve scripts/apply.sh           # plan check, backups + ZFS snapshot, confirm, apply
 
 cd ansible
 ansible-playbook playbooks/proxmox-host.yml                 # repos, baseline
@@ -117,10 +115,11 @@ Defined in `tofu/haos.tf` (q35, UEFI, 2 cores, 4 GB RAM, 32 GB disk on
 
 ```sh
 cd ansible && ansible-playbook playbooks/haos-image.yml   # image -> local:iso
-cd .. && scripts/check-plan.sh && (cd tofu && tofu apply safe.tfplan)
+cd .. && PVE_SSH=root@pve scripts/apply.sh
 ```
 
-This needs the `TofuGuests` token, not the read-only one. The disk import
+This needs the `TofuGuests` token, not the read-only one
+(`PVE_SSH=root@pve scripts/token-role.sh guests`). The disk import
 runs over the provider's root SSH connection to the node. The image version
 lives in `ansible/inventory/group_vars/proxmox/haos.yml` and only matters for
 the first boot: HAOS updates itself afterwards.
