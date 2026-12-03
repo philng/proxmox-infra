@@ -56,15 +56,45 @@ fi
 ((imports > 0)) && echo "  $imports import(s)"
 read -r -p "Apply exactly this plan? [y/N] " ok
 if [[ "$ok" =~ ^[Yy]$ ]]; then
-  # One resource at a time: Bitwarden answers "429 Too Many Requests" when
-  # several secrets are created at once. Override with TOFU_APPLY_PARALLELISM.
-  if ! tofu apply -parallelism="${TOFU_APPLY_PARALLELISM:-1}" safe.tfplan; then
+  approved="$changes"
+  log=$(mktemp)
+  trap 'rm -f "$log"' EXIT
+  # One resource at a time (TOFU_APPLY_PARALLELISM to change), and when
+  # Bitwarden still answers "429 Too Many Requests", wait, plan again and
+  # apply what's left. Tofu saves what it created, so a retry only does the
+  # rest. A retry never applies anything you didn't approve above.
+  attempt=1
+  max_attempts=5
+  until tofu apply -parallelism="${TOFU_APPLY_PARALLELISM:-1}" safe.tfplan 2>&1 | tee "$log"; [[ ${PIPESTATUS[0]} -eq 0 ]]; do
     rm -f safe.tfplan
-    echo >&2
-    echo "The apply stopped partway. What was created is saved in the state," >&2
-    echo "so running scripts/apply.sh again picks up where it left off." >&2
-    exit 1
-  fi
+    if ! grep -q "429 Too Many Requests" "$log" || ((attempt >= max_attempts)); then
+      echo >&2
+      echo "The apply stopped partway. What was created is saved in the state," >&2
+      echo "so running scripts/apply.sh again picks up where it left off." >&2
+      exit 1
+    fi
+    wait_s=$((attempt * 15))
+    echo
+    echo "Bitwarden asked to slow down. Waiting ${wait_s}s, then applying what's left (try $((attempt + 1)) of $max_attempts)."
+    sleep "$wait_s"
+    CHECK_PLAN_CALLER=1 "$repo/scripts/check-plan.sh" "$@"
+    left=$(tofu show -json safe.tfplan | jq -r '.resource_changes[]?
+      | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+      | "\(.change.actions | join(",")) \(.address)"')
+    if [[ -z "$left" ]]; then
+      rm -f safe.tfplan
+      break
+    fi
+    extra=$(grep -vxF -f <(printf '%s\n' "$approved") <<<"$left" || true)
+    if [[ -n "$extra" ]]; then
+      rm -f safe.tfplan
+      echo "The new plan has changes you didn't approve, so it wasn't applied:" >&2
+      while IFS= read -r l; do echo "  $l" >&2; done <<<"$extra"
+      echo "Run scripts/apply.sh again to review them." >&2
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+  done
   rm -f safe.tfplan
   ids="$repo/ansible/inventory/group_vars/all/bitwarden_ids.yml"
   if [[ -f "$ids" ]]; then
