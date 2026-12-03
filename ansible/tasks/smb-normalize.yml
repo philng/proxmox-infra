@@ -1,6 +1,5 @@
 # Bring files/apps/<host>/smb.conf in the repo in line with the repo's
-# Samba rules: LAN-only, no printer shares, no [homes], group-writable shares
-# (host_vars/fileserver/share-group.yml). Runs on this
+# Samba rules: LAN-only, no printer shares, no [homes]. Runs on this
 # computer and only edits the repo file, so it also runs under --check and
 # the change shows up in `git diff`. Used by app-config-pull.yml after a
 # pull and by app-config.yml before a push. Safe to re-run.
@@ -85,22 +84,3 @@
   delegate_to: localhost
   become: false
   check_mode: false # edits the repo copy only; review with git diff
-
-# New files are group-writable and new folders pass the group on
-# (host_vars/fileserver/share-group.yml).
-- name: Make new files in every share group-writable, in the repo copy
-  ansible.builtin.command:
-    argv: >-
-      {{ [ansible_playbook_python, playbook_dir ~ '/../../scripts/smb-share-set.py', app_dir ~ '/smb.conf']
-         + (samba_share_group_skip | default([]) | map('regex_replace', '^', '--skip\x00') | map('split', '\x00') | flatten)
-         + (samba_share_modes | default({}) | dict2items | map(attribute='key')
-            | zip(samba_share_modes | default({}) | dict2items | map(attribute='value') | map('string'))
-            | map('join', ' = ')) }}
-  register: smb_share_set
-  changed_when: "'changed' in smb_share_set.stdout"
-  delegate_to: localhost
-  become: false
-  check_mode: false # edits the repo copy only; review with git diff
-  when:
-    - (samba_share_group | default({})).name is defined
-    - samba_share_modes | default({}) | length > 0

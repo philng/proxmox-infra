@@ -52,15 +52,6 @@
     - name: Read the share restrictions from the repo
       ansible.builtin.set_fact:
         lan_ok: "{{ fileserver_allowed_clients + (fileserver_lan_v6 | default([])) + ['127.0.0.1', 'localhost', '::1'] }}"
-        # Paths of the shares the share group covers (share-group.yml).
-        smb_share_paths: >-
-          {{ (lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
-              if (app_dir ~ '/smb.conf') is file else '')
-             | regex_findall('(?ms)^[ \t]*\[([^\]\n]+)\][^\n]*\n(.*?)(?=^[ \t]*\[|\Z)')
-             | rejectattr('0', 'in', ['global'] + (samba_share_group_skip | default([])))
-             | map(attribute='1')
-             | map('regex_findall', '(?m)^[ \t]*path[ \t]*=[ \t]*(\S.*?)[ \t]*$')
-             | flatten | unique | list }}
         smb_allow: >-
           {{ (lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
               if (app_dir ~ '/smb.conf') is file else '')
@@ -132,91 +123,6 @@
              | map('join', ' = ') | map('lower') | list }}
         smb_print_missing: "{{ smb_print_wanted | reject('in', smb_pairs) | list }}"
       when: (app_dir ~ '/smb.conf') is file
-
-    # --- Share group (inventory/host_vars/fileserver/share-group.yml) --------
-    # Everyone in one group may write; each file keeps the account that made
-    # it. The group is created with its GID when missing (a rebuilt
-    # container); an existing one with another GID stops the push.
-    - name: Read Linux groups
-      ansible.builtin.getent:
-        database: group
-      when: (samba_share_group | default({})).name is defined
-
-    - name: Read Linux users for the share group
-      ansible.builtin.getent:
-        database: passwd
-      when: (samba_share_group | default({})).name is defined
-
-    - name: The share group's GID matches the files on disk
-      ansible.builtin.assert:
-        that: >-
-          samba_share_group.name not in ansible_facts.getent_group
-          or ansible_facts.getent_group[samba_share_group.name][1] | int == samba_share_group.gid | int
-        fail_msg: >-
-          The fileserver's {{ samba_share_group.name }} group has GID
-          {{ ansible_facts.getent_group[samba_share_group.name][1] | default('?') }}, not
-          {{ samba_share_group.gid }} as host_vars/fileserver/share-group.yml says. Nothing was
-          changed. Check with: pct exec <fileserver id> -- getent group {{ samba_share_group.name }}
-        quiet: true
-      when: (samba_share_group | default({})).name is defined
-
-    - name: Create the share group if missing
-      ansible.builtin.group:
-        name: "{{ samba_share_group.name }}"
-        gid: "{{ samba_share_group.gid }}"
-      when:
-        - (samba_share_group | default({})).name is defined
-        - samba_share_group.name not in ansible_facts.getent_group
-
-    # Members without a Linux account yet get one (and the group) further
-    # down, when they're added to Samba.
-    - name: Put the share group's members in it
-      ansible.builtin.user:
-        name: "{{ item }}"
-        groups: "{{ samba_share_group.name }}"
-        append: true
-      loop: "{{ samba_share_group.members | default([]) | select('in', ansible_facts.getent_passwd.keys() | list) | list }}"
-      when: (samba_share_group | default({})).name is defined
-
-    # Folders get g+rwxs (setgid: new files inside belong to the group), files
-    # g+rw. Only what lacks it is touched; owners and groups never change.
-    - name: Count share files and folders that aren't group-writable yet
-      ansible.builtin.shell: |
-        set -o pipefail
-        find {{ share_paths | map('quote') | join(' ') }} -xdev \
-          \( -type d ! -perm -2070 \) -o \( -type f ! -perm -0060 \) 2>/dev/null | wc -l
-      args:
-        executable: /bin/bash
-      vars:
-        share_paths: "{{ smb_share_paths | default([]) }}"
-      register: share_not_group_writable
-      changed_when: false
-      check_mode: false
-      when:
-        - (samba_share_group | default({})).name is defined
-        - smb_share_paths | default([]) | length > 0
-
-    - name: Share files and folders to make group-writable
-      ansible.builtin.debug:
-        msg: >-
-          {{ 'Would make' if ansible_check_mode else 'Making' }}
-          {{ share_not_group_writable.stdout | trim }} files and folders under
-          {{ smb_share_paths | join(', ') }} group-writable (owners stay).
-      when:
-        - share_not_group_writable.stdout is defined
-        - share_not_group_writable.stdout | trim | int > 0
-
-    - name: Make the share folders group-writable
-      ansible.builtin.shell: |
-        set -o pipefail
-        find {{ smb_share_paths | map('quote') | join(' ') }} -xdev -type d ! -perm -2070 -exec chmod g+rwxs {} +
-        find {{ smb_share_paths | map('quote') | join(' ') }} -xdev -type f ! -perm -0060 -exec chmod g+rw {} +
-      args:
-        executable: /bin/bash
-      changed_when: true
-      when:
-        - share_not_group_writable.stdout is defined
-        - share_not_group_writable.stdout | trim | int > 0
 
     - name: Samba smb.conf
       ansible.builtin.copy:
@@ -311,9 +217,6 @@
         name: "{{ item }}"
         shell: /usr/sbin/nologin
         create_home: false
-        # Share group members (share-group.yml) join it.
-        groups: "{{ [samba_share_group.name] if item in ((samba_share_group | default({})).members | default([])) else omit }}"
-        append: true
       loop: "{{ samba_missing_linux | select('in', samba_to_set) | reject('in', samba_no_secret) | list }}"
 
     - name: Set Samba passwords from Bitwarden
@@ -351,15 +254,13 @@
         that: samba_absent_in_use | length == 0
         fail_msg: >-
           files/apps/{{ inventory_hostname }}/smb.conf still names
-          {{ samba_absent_in_use | join(', ') }} (valid users, write list, ...).
+          {{ samba_absent_in_use | join(', ') }} (valid users, force user, write list, ...).
           Take it out of smb.conf first, or a share could lose its only login.
         quiet: true
-      # force user / force group name a Linux account, not a Samba login,
-      # so they don't count here.
       vars:
         smb_user_refs: >-
           {{ ((lookup('ansible.builtin.file', app_dir ~ '/smb.conf') if (app_dir ~ '/smb.conf') is file else '')
-              | regex_findall('(?im)^[ \t]*(?:valid users|admin users|write list|read list|guest account)[ \t]*=[ \t]*(.*)$'))
+              | regex_findall('(?im)^[ \t]*(?:valid users|force user|admin users|write list|read list|guest account)[ \t]*=[ \t]*(.*)$'))
              | map('regex_replace', '[,@+&]', ' ') | map('split') | flatten | map('lower') | list }}
         samba_absent_in_use: "{{ samba_absent | map('lower') | select('in', smb_user_refs) | list }}"
       when: samba_absent | length > 0

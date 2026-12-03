@@ -1,0 +1,12 @@
+# Your login on the fileserver owns the shared files. Files on disk store a
+# number, not a name, and the share folders belong to ID 1000, so admin_user
+# (group_vars/all/users.yml) gets ID 1000 here.
+#
+# admin_user_takes_over: the old account that has ID 1000 now. users.yml
+# renames it to admin_user once (keeping its ID, so every file shows the new
+# name and nothing is re-owned), removes the old admin_user account (its home
+# folder is kept as /home/<name>.uid<id>) and nas's Samba login, and moves
+# nas to samba_users_absent in samba.yml. Once nas is gone it does nothing.
+# On a rebuilt container admin_user is simply created with ID 1000.
+admin_user_uid: 1000
+admin_user_takes_over: nas
