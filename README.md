@@ -178,6 +178,7 @@ scripts/token-role.sh guests                              # the read-only token 
 cd ansible && VIA_LAN=1 ansible-playbook playbooks/vm-media.yml   # media for the VMs you turned on
 cd .. && scripts/apply.sh                                 # creates the VMs
 cd ansible && VIA_LAN=1 ansible-playbook playbooks/fedora.yml     # finishes Fedora
+VIA_LAN=1 ansible-playbook playbooks/haos.yml                     # Home Assistant onboarding
 ```
 
 **Home Assistant OS** (`tofu/haos.tf`): VM 110, q35, UEFI, 2 cores, 4 GB
@@ -185,10 +186,11 @@ RAM, 32 GB disk on `local-lvm` (the local drives, never ZFS). Proxmox can't unpa
 `vm-media.yml` (via `haos-image.yml`) does, and tofu imports it over the
 provider's root SSH connection to the node. The version in
 `ansible/inventory/group_vars/proxmox/haos.yml` only matters for the first
-boot: HAOS updates itself afterwards. Onboarding is in its web UI, with the
-owner password tofu put in Bitwarden (`haos/owner-password`). Home
-Assistant's own config isn't in code: it's backed up to Google Drive and
-restored from there ([docs/HAOS.md](docs/HAOS.md)).
+boot: HAOS updates itself afterwards. `playbooks/haos.yml` does the
+onboarding through Home Assistant's API: the owner account (password
+`haos/owner-password` in Bitwarden), location, units, time zone, analytics
+off, and any extra accounts. Home Assistant's own config isn't in code: it's
+backed up to Google Drive and restored from there ([docs/HAOS.md](docs/HAOS.md)).
 
 **Fedora server** (`tofu/fedora.tf`, settings in
 `ansible/inventory/group_vars/all/fedora.yml`): VM 111, 4 cores, 8 GB RAM,
@@ -230,10 +232,9 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    Bitwarden web app, once ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup)).
 4. Create the Tailscale OAuth credential in the admin console, once
    ([docs/TAILSCALE.md](docs/TAILSCALE.md)).
-5. Home Assistant: onboarding in its web UI, or restoring its latest
-   backup from Google Drive; the Google Drive backup setup, once; and its
-   Tailscale add-on ([docs/HAOS.md](docs/HAOS.md)). HAOS can't be set up
-   from outside.
+5. Home Assistant: the Google Drive backup setup, once, and its Tailscale
+   add-on ([docs/HAOS.md](docs/HAOS.md)). Onboarding is automated
+   (`playbooks/haos.yml`); restoring a backup instead is a few clicks.
 6. Fedora: what machine-setup itself leaves to you, once: run `claude` to
    sign in to Claude Code, and in the desktop (VNC over Tailscale) install
    IntelliJ from JetBrains Toolbox. After rebuilding the VM, forget its old
@@ -258,6 +259,7 @@ VIA_LAN=1 ansible-playbook playbooks/tailscale.yml      # join the tailnet
 VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, NFS, AdGuard configs
 VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora: login, Tailscale, machine-setup
+VIA_LAN=1 ansible-playbook playbooks/haos.yml           # Home Assistant: onboarding, accounts
 ```
 
 How the containers get built: `tofu/guests.tf` creates fileserver (CT 100)

@@ -13,7 +13,11 @@ read from, or written to, one Secrets Manager project.
 | `guest/<name>/password` | tofu | root password inside each guest |
 | `guest/<name>/ssh-private-key`, `ssh-public-key` | tofu | per-guest SSH login |
 | `pve/root-password` | tofu | root@pam on the node (web UI, console) |
-| `haos/owner-password` | tofu | Home Assistant onboarding |
+| `haos/owner-password` | tofu | Home Assistant owner login (`playbooks/haos.yml`) |
+| `haos/user/<name>/password` | tofu | extra Home Assistant logins (`haos_users`) |
+| `haos/home-location` | you, optional, via setup-bitwarden.sh | Home Assistant's map position |
+| `haos/api-token` | you, optional, via setup-bitwarden.sh | only if the owner was made by hand |
+| `haos/backup-encryption-key` | you, via setup-bitwarden.sh | restoring Home Assistant backups |
 
 ## One-time setup
 

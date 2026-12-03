@@ -565,6 +565,15 @@ ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
 ts haos/backup-encryption-key "Home Assistant backup encryption key (Settings > System > Backups; see docs/HAOS.md)" \
   "Encrypts Home Assistant's backups (Google Drive). Needed to restore one (docs/HAOS.md)."
 
+# Optional, for ansible/playbooks/haos.yml (docs/HAOS.md). Without a location
+# Home Assistant guesses it from your public IP.
+ts haos/home-location "Home Assistant map position as lat,long (e.g. 34.05,-118.24)" \
+  "Home Assistant's home location (lat,long[,elevation]), set by playbooks/haos.yml."
+# Only needed if Home Assistant's owner was created by hand with another
+# username or password: profile > Security > Long-lived access tokens.
+ts haos/api-token "Home Assistant long-lived access token (only if you onboarded by hand)" \
+  "Lets playbooks/haos.yml manage Home Assistant when the owner wasn't made by it."
+
 # --- Summary ---------------------------------------------------------------
 existing=$(list_keys)
 missing=()

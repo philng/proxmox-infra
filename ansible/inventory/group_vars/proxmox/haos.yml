@@ -17,7 +17,7 @@ haos_image_dir: /var/lib/vz/template/iso
 # The owner account onboarding creates. Its password is haos/owner-password
 # in Bitwarden (made by tofu/credentials.tf).
 haos_owner_username: "{{ admin_user }}"
-haos_owner_name: "{{ admin_user }}"
+haos_owner_name: Philip Ng
 
 # Location and units. The map position isn't kept in the repo: on the first
 # run Home Assistant guesses it from your public IP, and you can pin it by

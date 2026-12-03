@@ -5,8 +5,8 @@
 #   ansible-playbook playbooks/users.yml            # make/update the login
 #   ansible-playbook playbooks/users.yml -l adguard # one machine
 #
-# Not covered: Home Assistant OS (its own accounts, made during onboarding)
-# and anything not in inventory/hosts.yml (e.g. hermesagent).
+# Not covered: anything not in inventory/hosts.yml (e.g. hermesagent). Home
+# Assistant has its own accounts (playbooks/haos.yml, same username).
 admin_user: philng
 
 # SSH keys for admin_user come from https://github.com/<this>.keys, plus
