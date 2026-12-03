@@ -1,7 +1,9 @@
 # proxmox-infra
 
 Infrastructure for my Proxmox homelab: the node and its guests
-(fileserver, AdGuard, Fedora server, Home Assistant OS). App config for the Fedora server lives
+(fileserver, AdGuard, Home Assistant OS; Fedora server on hold). The goal is to
+rebuild an almost identical setup with minimal manual work: see
+[Rebuilding from scratch](#rebuilding-from-scratch). App config for the Fedora server lives
 in its own repo; this repo only owns the *machine*.
 
 ```
@@ -14,7 +16,7 @@ pools, datasets, disks or Proxmox storage entries. See
 [docs/SAFETY.md](docs/SAFETY.md) for the guardrails and the pre-apply routine.
 
 ```
-scripts/   safety checks (plan check, pre-apply ZFS snapshot, guards)
+scripts/   setup, safety checks (plan check, pre-apply ZFS snapshot, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
 docs/      SAFETY.md, APP-CONFIG.md (Samba, NFS, AdGuard configs), USERS.md (your login)
 ```
@@ -169,7 +171,7 @@ surprise. Proxmox can't unpack the `.xz` image itself, so:
 ```sh
 cd ansible && ansible-playbook playbooks/haos-image.yml   # image -> local:iso
 cd .. && scripts/token-role.sh guests                     # the read-only token can't create VMs
-echo 'TF_VAR_haos_enabled="true"' >> .env
+scripts/env-set.sh TF_VAR_haos_enabled true                # idempotent
 scripts/apply.sh
 ```
 
@@ -178,6 +180,56 @@ This needs the `TofuGuests` token, not the read-only one
 runs over the provider's root SSH connection to the node. The image version
 lives in `ansible/inventory/group_vars/proxmox/haos.yml` and only matters for
 the first boot: HAOS updates itself afterwards.
+
+## Rebuilding from scratch
+
+The goal: recreate an almost identical setup on a fresh Proxmox install with
+as little manual work as possible. Every script here is safe to re-run, and
+settings go in through scripts (`scripts/setup-bitwarden.sh`,
+`scripts/env-set.sh`), not hand edits.
+
+**Unavoidable manual steps**
+1. Install Proxmox VE, and set the node name and the LAN address.
+2. Recreate the ZFS pools, or import them from the old disks. This repo never
+   touches storage ([docs/SAFETY.md](docs/SAFETY.md)).
+3. Turn on Secrets Manager and create the machine account token in the
+   Bitwarden web app, once ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup)).
+4. Create the Tailscale OAuth credential in the admin console, once
+   ([docs/TAILSCALE.md](docs/TAILSCALE.md)).
+
+**Then, in order**
+```sh
+scripts/bootstrap.sh                 # tools, .env, Bitwarden, API token, Tailscale login
+scripts/doctor.sh                    # read-only check, prints fixes
+scripts/apply.sh                     # secrets, tailnet policy, MagicDNS, guests in tofu
+cd ansible
+VIA_LAN=1 ansible-playbook playbooks/proxmox-host.yml   # repos, root keys, key-only SSH
+VIA_LAN=1 ansible-playbook playbooks/users.yml          # your login everywhere
+VIA_LAN=1 ansible-playbook playbooks/tailscale.yml      # join the tailnet
+VIA_LAN=1 ansible-playbook playbooks/firewall.yml
+VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, NFS, AdGuard configs
+```
+
+**Captured in the repo:** the node's apt repos, SSH and firewall rules; your
+login and SSH keys on every machine; every password and key (made by tofu,
+kept in Bitwarden); the Tailscale policy, MagicDNS and auth key; the
+guest definitions (`tofu/guests.tf`); the Samba, NFS and AdGuard configs and
+Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition.
+
+**Not captured yet:**
+- **Recreating the existing containers.** `tofu/guests.tf` was imported from
+  the live guests. It describes them, but its OS template is a placeholder,
+  so a fresh node can't build them from it yet. The packages inside
+  (Samba, NFS, AdGuard Home) aren't installed by the repo either, only
+  configured.
+- **ZFS pools and the data on them.** Restore them from your own backups.
+- **The node's network config** (bridges, VLANs). Done by hand with console
+  access ([docs/NETWORK.md](docs/NETWORK.md)).
+- **Home Assistant's own setup.** The VM is defined, but restore Home
+  Assistant from one of its own backups.
+- **hermesagent and fedora.** Both are on hold and not managed here.
+- **UniFi.** Its DHCP reservations and DNS records are entered by hand from
+  `dns/hosts.json`.
 
 ## Not in Git
 
