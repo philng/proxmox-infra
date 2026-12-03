@@ -18,7 +18,8 @@ VIA_LAN=1 ansible-playbook playbooks/haos.yml
 ```
 
 It runs on the Proxmox node, finds the VM's address through the guest
-agent, waits for Home Assistant to come up (first boot takes a few minutes)
+agent, waits for Home Assistant to come up (first boot can take 20 minutes;
+new installs serve it on port 80, older ones on 8123)
 and then, skipping anything already done:
 
 - creates the owner account (`haos_owner_username`, `haos_owner_name`), with
@@ -76,7 +77,8 @@ which have no API this repo can drive, so they're manual, once.
 2. Download the newest backup (`.tar`) from the `Home Assistant` folder in
    Google Drive.
 3. Don't run `playbooks/haos.yml` yet (it would do a fresh onboarding).
-   Open `http://homeassistant.local:8123`. On the first screen choose
+   Open `http://homeassistant.local` (`:8123` on installs older than
+   2026.12). On the first screen choose
    **Restore from backup**, upload the file, and enter the encryption key
    from Bitwarden (`haos/backup-encryption-key`).
 4. Home Assistant restores everything, including the Google Drive

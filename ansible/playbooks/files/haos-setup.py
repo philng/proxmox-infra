@@ -67,19 +67,65 @@ def guest_ipv4(vmid):
     return None
 
 
-def find_base_url():
-    if S.get("url"):
-        return S["url"].rstrip("/")
+def ip_for_vm():
     deadline = time.time() + S.get("wait_seconds", 900)
     while time.time() < deadline:
         ip = guest_ipv4(S["vmid"])
         if ip:
-            return f"http://{ip}:8123"
+            return ip
         time.sleep(10)
     fail(f"VM {S['vmid']} reported no LAN address through the guest agent. Is it running?")
 
 
-BASE = find_base_url()
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None  # hand 3xx back to the caller instead of following it
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def probe(base):
+    """(onboarding steps, None) if Home Assistant itself answers at base,
+    else (None, a redirect target or None)."""
+    try:
+        with _OPENER.open(base + "/api/onboarding", timeout=10) as resp:
+            body = json.loads(resp.read() or b"null")
+            if isinstance(body, list):
+                return {st["step"]: st["done"] for st in body}, None
+    except urllib.error.HTTPError as err:
+        # New installs serve Home Assistant on port 80 and redirect 8123 to it
+        # until onboarding is done (HA 2026.12). HAOS's "preparing" page also
+        # sits on 80 and answers /api/ with 401 until Home Assistant is up.
+        if err.code in (301, 302, 307, 308) and err.headers.get("Location"):
+            loc = urllib.parse.urlparse(urllib.parse.urljoin(base + "/", err.headers["Location"]))
+            return None, f"{loc.scheme}://{loc.netloc}"
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+    return None, None
+
+
+def find_home_assistant():
+    """Wait until Home Assistant answers. Returns (base URL, onboarding steps)."""
+    if S.get("url"):
+        candidates = [S["url"].rstrip("/")]
+    else:
+        ip = ip_for_vm()
+        candidates = [f"http://{ip}", f"http://{ip}:8123"]
+    deadline = time.time() + S.get("wait_seconds", 900)
+    while time.time() < deadline:
+        for base in candidates:
+            steps, target = probe(base)
+            if steps is None and target:
+                base = target
+                steps, _ = probe(base)
+            if steps is not None:
+                return base, steps
+        time.sleep(10)
+    fail(f"Home Assistant didn't answer at {' or '.join(candidates)} (first boot can take 20 minutes; run it again).")
+
+
+BASE, STEPS = find_home_assistant()
 CLIENT_ID = BASE + "/"
 REDIRECT_URI = BASE + "/?auth_callback=1"
 
@@ -110,22 +156,6 @@ def http(method, path, body=None, token=None, form=False):
             return err.code, json.loads(raw)
         except ValueError:
             return err.code, raw.decode(errors="replace")
-
-
-def wait_for_onboarding_status():
-    """Home Assistant takes a few minutes after the VM's first boot."""
-    deadline = time.time() + S.get("wait_seconds", 900)
-    last = None
-    while time.time() < deadline:
-        try:
-            status, body = http("GET", "/api/onboarding")
-            if status == 200 and isinstance(body, list):
-                return {s["step"]: s["done"] for s in body}
-            last = f"HTTP {status}"
-        except (urllib.error.URLError, OSError) as err:
-            last = str(err)
-        time.sleep(10)
-    fail(f"Home Assistant at {BASE} didn't answer ({last}).")
 
 
 def token_from_code(code):
@@ -412,7 +442,7 @@ def users(ws):
 
 
 def main():
-    steps = wait_for_onboarding_status()
+    steps = STEPS
     token = onboard_owner(steps)
     if token is None:  # check mode before the owner exists: nothing to log in with
         for step in ("core_config", "analytics", "integration"):

@@ -83,7 +83,7 @@ never locks you out of the web UI.
 | Homelab → home LAN | **Block**, except the rules below |
 | HAOS → Lutron bridge | Allow TCP 23, 8081, 8083 to the bridge's IP |
 | HAOS ↔ home LAN discovery | mDNS (UDP 5353) reflector between home LAN and homelab, for HomeKit, Cast and other discovered devices |
-| Home LAN → homelab | Allow 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445, 111 and 2049 (fileserver: SMB and NFS), 22 |
+| Home LAN → homelab | Allow 80 and 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445, 111 and 2049 (fileserver: SMB and NFS), 22 |
 | Homelab → homelab | Block between clients if the UniFi zone supports it (the Proxmox firewall covers this anyway) |
 | DNS | If AdGuard is the home LAN's DNS, allow home LAN → AdGuard 53 |
 
