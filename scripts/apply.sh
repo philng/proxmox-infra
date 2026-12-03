@@ -69,8 +69,19 @@ if [[ -n "$guest_diff" ]]; then
   echo "$guest_diff"
 fi
 
-guests_change=0
-grep -qE ' proxmox_virtual_environment_(vm|container)\.' <<<"$changes" && guests_change=1
+# Guest changes that reach Proxmox. Filling in vm_id in state (null -> the
+# guest's own ID, e.g. after an import) is bookkeeping only: no snapshot.
+guests_change=$(jq -r '[.resource_changes[]?
+  | select(.type | test("^proxmox_virtual_environment_(vm|container)$"))
+  | select(.change.actions != ["no-op"] and .change.actions != ["read"])
+  | select(
+      (.change.actions == ["update"])
+      and ([ (.change.before // {}) as $b | (.change.after // {}) as $a
+             | (($b | keys) + ($a | keys)) | unique[] | select($b[.] != $a[.]) ] == ["vm_id"])
+      and (.change.before.vm_id == null)
+      and ((.change.after.vm_id | tostring) == (.change.before.id // ""))
+      | not)
+  ] | length' <<<"$json")
 echo
 ((guests_change)) && echo "Answering y first takes a ZFS snapshot of every pool (a rollback point), then applies."
 read -r -p "Apply exactly this plan? [y/N] " ok
