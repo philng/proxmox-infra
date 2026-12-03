@@ -186,7 +186,9 @@ RAM, 32 GB disk on `local-lvm` (the local drives, never ZFS). Proxmox can't unpa
 provider's root SSH connection to the node. The version in
 `ansible/inventory/group_vars/proxmox/haos.yml` only matters for the first
 boot: HAOS updates itself afterwards. Onboarding is in its web UI, with the
-owner password tofu put in Bitwarden (`haos/owner-password`).
+owner password tofu put in Bitwarden (`haos/owner-password`). Home
+Assistant's own config isn't in code: it's backed up to Google Drive and
+restored from there ([docs/HAOS.md](docs/HAOS.md)).
 
 **Fedora server** (`tofu/fedora.tf`, settings in
 `ansible/inventory/group_vars/all/fedora.yml`): VM 111, 4 cores, 8 GB RAM,
@@ -228,8 +230,10 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    Bitwarden web app, once ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup)).
 4. Create the Tailscale OAuth credential in the admin console, once
    ([docs/TAILSCALE.md](docs/TAILSCALE.md)).
-5. Home Assistant: onboarding in its web UI (or restore one of its own
-   backups), and its Tailscale add-on. HAOS can't be set up from outside.
+5. Home Assistant: onboarding in its web UI, or restoring its latest
+   backup from Google Drive; the Google Drive backup setup, once; and its
+   Tailscale add-on ([docs/HAOS.md](docs/HAOS.md)). HAOS can't be set up
+   from outside.
 6. Fedora: what machine-setup itself leaves to you, once: run `claude` to
    sign in to Claude Code, and in the desktop (VNC over Tailscale) install
    IntelliJ from JetBrains Toolbox. After rebuilding the VM, forget its old
@@ -289,8 +293,8 @@ the Fedora VM, its unattended install and its machine-setup run.
 - **ZFS pools and the data on them.** Restore them from your own backups.
 - **The node's network config** (bridges, VLANs). Done by hand with console
   access ([docs/NETWORK.md](docs/NETWORK.md)).
-- **Home Assistant's own setup.** The VM is defined, but restore Home
-  Assistant from one of its own backups.
+- **Home Assistant's own setup.** The VM is defined; its config comes back
+  from its Google Drive backups ([docs/HAOS.md](docs/HAOS.md)).
 - **hermesagent.** On hold and not managed here.
 - **UniFi.** Its DHCP reservations and DNS records are entered by hand from
   `dns/hosts.json`.

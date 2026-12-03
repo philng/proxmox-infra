@@ -560,6 +560,11 @@ ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
   "Tailscale OAuth client (policy_file, dns, auth_keys) for tofu/tailscale.tf."
 # tailscale/auth-key is created by tofu (tofu/tailscale.tf).
 
+# Home Assistant's backup encryption key (its "emergency kit"), needed to
+# restore a backup from Google Drive (docs/HAOS.md). Only once HA exists.
+ts haos/backup-encryption-key "Home Assistant backup encryption key (Settings > System > Backups; see docs/HAOS.md)" \
+  "Encrypts Home Assistant's backups (Google Drive). Needed to restore one (docs/HAOS.md)."
+
 # --- Summary ---------------------------------------------------------------
 existing=$(list_keys)
 missing=()
