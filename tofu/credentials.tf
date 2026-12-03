@@ -137,7 +137,16 @@ resource "bitwarden-secrets_secret" "haos_owner_password" {
 locals {
   samba_vars_file = "${path.module}/../ansible/inventory/host_vars/fileserver/samba.yml"
 
-  samba_users = fileexists(local.samba_vars_file) ? try(toset(yamldecode(file(local.samba_vars_file)).samba_users), toset([])) : toset([])
+  samba_vars = fileexists(local.samba_vars_file) ? try(yamldecode(file(local.samba_vars_file)), null) : null
+
+  # Users moved to samba_users_absent keep their Bitwarden password: the
+  # apply never deletes a secret (scripts/check-plan.sh), and removing a
+  # Samba login shouldn't need a hand step. Drop a name from both lists to
+  # forget it (the guard then asks you to delete the secret yourself).
+  samba_users = setunion(
+    try(toset(coalescelist(local.samba_vars.samba_users, [])), toset([])),
+    try(toset(coalescelist(local.samba_vars.samba_users_absent, [])), toset([])),
+  )
 }
 
 resource "random_password" "samba" {
