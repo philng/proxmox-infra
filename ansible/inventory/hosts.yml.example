@@ -1,8 +1,9 @@
 # Copy to hosts.yml (git-ignored) and fill in real addresses and VMIDs.
 #
-# Ansible connects over Tailscale (MagicDNS names) by default. If Tailscale
-# is down, run with VIA_LAN=1 to use the LAN addresses and your GitHub SSH
-# keys instead:   VIA_LAN=1 ansible-playbook playbooks/proxmox-host.yml
+# Ansible connects over Tailscale (MagicDNS names) when this computer can
+# look up the node's tailnet name, and over the LAN addresses (with your
+# GitHub SSH keys) otherwise. VIA_LAN=1 forces the LAN, VIA_LAN=0 Tailscale
+# (group_vars/all/connection.yml).
 all:
   vars:
     via_lan: "{{ lookup('env', 'VIA_LAN') | default('0', true) | bool }}"

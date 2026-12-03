@@ -1,0 +1,11 @@
+# How Ansible reaches the node (and the containers, through it) and the VMs:
+# over Tailscale (MagicDNS names) or the LAN addresses in hosts.yml.
+#   VIA_LAN=1  always the LAN
+#   VIA_LAN=0  always Tailscale
+#   unset      Tailscale when this computer can look up the node's tailnet
+#              name, otherwise the LAN (Tailscale off, MagicDNS off, ...)
+# This overrides via_lan in hosts.yml. The lookup is done once per run.
+via_lan: >-
+  {{ (lookup('ansible.builtin.env', 'VIA_LAN') | bool)
+     if lookup('ansible.builtin.env', 'VIA_LAN') | length > 0
+     else not (pve_tailnet | default('') | resolves) }}
