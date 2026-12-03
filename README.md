@@ -45,8 +45,7 @@ Works over the LAN; the node doesn't need to be on Tailscale yet.
 1. **By hand, in the Bitwarden web app:** turn on Secrets Manager and create
    a machine account with an access token
    ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup), about 5 minutes).
-   Bitwarden has no API for this part. Make sure `ssh root@<node LAN IP>`
-   works with your key.
+   Bitwarden has no API for this part.
 2. **Everything else:**
    ```sh
    scripts/bootstrap.sh
