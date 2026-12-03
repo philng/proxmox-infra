@@ -27,7 +27,8 @@ every PR (GitHub Actions).
 | Narrow `TofuGuests` role afterwards | Storage admin (`Datastore.Allocate`), node changes (`Sys.Modify`), permissions changes. |
 | `prevent_destroy` on every guest | Any plan that deletes or replaces a guest (and with it, its volumes). |
 | `ignore_changes` on disks and mount points | Disk resizes, moves and detaches. |
-| `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. |
+| `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. It also asks the node the type of every new or changed guest disk's storage and refuses ZFS (or a storage it can't identify). |
+| Guest storage on the local drives | `vm_datastore` (VMs) and `lxc_rootfs_storage` (containers) are `local-lvm`; tofu's validation and CI refuse a storage named like ZFS. |
 | CI and pre-commit | Code that drops a guard, adds storage resources, or lets Ansible touch storage. |
 
 ## API token
@@ -94,7 +95,7 @@ scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
 ```
 
 It plans, runs `scripts/check-plan.sh` (which refuses any delete, replace,
-storage change, or disk/mount point change), shows what changes and asks,
+storage change, disk/mount point change, or guest disk on ZFS), shows what changes and asks,
 then applies exactly the checked plan. Never run a bare `tofu apply`: it
 makes a new plan that hasn't been checked.
 

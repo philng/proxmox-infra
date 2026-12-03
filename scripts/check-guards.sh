@@ -4,6 +4,8 @@
 #   2. No storage resources are defined in tofu.
 #   3. Ansible never touches ZFS, disks, partitions or mounts.
 #   4. Scripts never change ZFS (no snapshots, destroys, ...).
+#   5. No guest storage in tofu or Ansible names a ZFS storage (guest disks
+#      and rootfs go on the local drives, e.g. local-lvm).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,6 +50,15 @@ fi
 if grep -nE '\b(zfs|zpool)[[:space:]]+(snapshot|destroy|create|rollback|set|inherit|rename|promote|clone|send|receive|recv|import|export|add|remove|attach|detach|replace|scrub|trim|upgrade|offline|online|clear|labelclear)\b' scripts/*.sh \
      | grep -vE '^[^:]+:[0-9]+:\s*#'; then
   echo "BLOCKED: scripts must not change ZFS pools or datasets" >&2
+  fail=1
+fi
+
+# 5. Guest storage never names a ZFS storage.
+zfs_store=$( { grep -nEi '(datastore_id|default)[[:space:]]*=[[:space:]]*"[^"]*zfs' tofu/*.tf 2>/dev/null || true
+  grep -rnEi --include='*.yml' '^[[:space:]]*[a-z_]*(storage|datastore)[a-z_]*:[[:space:]]*["'"'"']?[^#]*zfs' ansible 2>/dev/null || true; } )
+if [[ -n "$zfs_store" ]]; then
+  echo "BLOCKED: guest storage must be on the local drives, not ZFS:" >&2
+  while IFS= read -r l; do echo "  - $l" >&2; done <<<"$zfs_store"
   fail=1
 fi
 
