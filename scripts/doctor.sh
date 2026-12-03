@@ -228,17 +228,19 @@ if ((!only_tofu)); then
     else
       fail "Ansible can't reach the node" "cd ansible && VIA_LAN=$via_lan ansible proxmox -m ping -vvv"
     fi
+    # LXCs are reached with `pct exec <id> -- <command>`, which runs a program,
+    # not a shell, so check with a real executable (not the `command` builtin).
     for h in fileserver adguard; do
-      if (cd ansible && VIA_LAN=$via_lan ansible "$h" -m ansible.builtin.raw -a 'command -v python3' -o >/dev/null 2>&1); then
+      if (cd ansible && VIA_LAN=$via_lan ansible "$h" -m ansible.builtin.raw -a '/usr/bin/python3 --version' -o >/dev/null 2>&1); then
         ok "Ansible reaches $h (python3 present)"
       else
-        fail "Ansible can't reach $h, or it has no python3" "cd ansible && VIA_LAN=$via_lan ansible $h -m raw -a 'command -v python3' -vvv; inside: apt install python3"
+        fail "Ansible can't reach $h, or it has no python3" "cd ansible && VIA_LAN=$via_lan ansible $h -m raw -a '/usr/bin/python3 --version' -vvv; inside: apt install python3"
       fi
     done
     ids=ansible/inventory/group_vars/all/bitwarden_ids.yml
     if [[ ! -f "$ids" ]]; then
       warn "bitwarden_ids.yml not generated yet (users.yml, app-config.yml and rotate-credentials.yml need it)" "scripts/apply.sh once (tofu writes it)"
-    elif ! grep -q '^  admin_user:' "$ids"; then
+    elif ! grep -qE '^  "?admin_user"?:' "$ids"; then
       warn "bitwarden_ids.yml has no admin_user password yet (users.yml needs it)" "scripts/apply.sh (makes user/<name>/password)"
     else
       ok "bitwarden_ids.yml has the secret IDs"
