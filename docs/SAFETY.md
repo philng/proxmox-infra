@@ -1,10 +1,8 @@
 # Keeping the ZFS pools safe
 
-The pools hold the data that matters. **Project rule: nothing on ZFS
-changes.** Nothing in this repo writes to a pool: no pool, dataset or
-snapshot changes, and no guest disk or install media goes on ZFS (guest
-disks are on `local-lvm`, media on `local`, both on the local drives). A
-mistake in the guest code gets caught before it reaches the node.
+The pools hold the data that matters. This repo is built so that nothing in
+it can modify or destroy them, and so that a mistake in the guest code gets
+caught before it reaches the node.
 
 ## What this repo never touches
 
@@ -29,8 +27,8 @@ every PR (GitHub Actions).
 | Narrow `TofuGuests` role afterwards | Storage admin (`Datastore.Allocate`), node changes (`Sys.Modify`), permissions changes. |
 | `prevent_destroy` on every guest | Any plan that deletes or replaces a guest (and with it, its volumes). |
 | `ignore_changes` on disks and mount points | Disk resizes, moves and detaches. |
-| `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. |
-| Guest disks on the local drives only | `vm_datastore` (VMs) and `lxc_rootfs_storage` (containers) are `local-lvm`. CI refuses a storage named like ZFS, and `scripts/check-plan.sh` asks the node each new or changed guest disk's storage type and refuses ZFS. |
+| `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. It also asks the node the type of every new or changed guest disk's storage and refuses ZFS (or a storage it can't identify). |
+| Guest storage on the local drives | `vm_datastore` (VMs) and `lxc_rootfs_storage` (containers) are `local-lvm`; tofu's validation and CI refuse a storage named like ZFS. |
 | CI and pre-commit | Code that drops a guard, adds storage resources, or lets Ansible touch storage. |
 
 ## API token
@@ -92,27 +90,18 @@ create it.
 
 ## Before any apply that changes real guests
 
-One command does both steps below:
-
 ```sh
 scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
 ```
 
-By hand:
+It plans, runs `scripts/check-plan.sh` (which refuses any delete, replace,
+storage change, disk/mount point change, or guest disk on ZFS), shows what changes and asks,
+then applies exactly the checked plan. Never run a bare `tofu apply`: it
+makes a new plan that hasn't been checked.
 
-1. **Plan and check:**
-   ```sh
-   scripts/check-plan.sh
-   ```
-   It refuses any delete, replace, storage change, disk/mount point change,
-   or a new or changed guest disk on a ZFS storage.
-2. **Apply exactly the checked plan:**
-   ```sh
-   cd tofu && tofu apply safe.tfplan
-   ```
-   Never run a bare `tofu apply`. It makes a new plan that hasn't been checked.
-
-**Project rule: nothing on ZFS changes, not even a snapshot.** This repo
-used to snapshot every pool before an apply; that's gone, because a snapshot
-is a write to the pool. Your real safety net for the guests is a vzdump/PBS
-backup, and for the pools your own backups, both outside this repo.
+Nothing in this repo writes to the ZFS pools: no snapshots, no datasets, no
+pool commands. Containers and VMs live on the local drives (`local`,
+`local-lvm`); the pools only reach the fileserver as its bind-mounted
+shares. Older versions took `pre-tofu-*` snapshots before applies; list any
+that are left with `zfs list -t snapshot | grep pre-tofu` and remove them
+yourself if you like.

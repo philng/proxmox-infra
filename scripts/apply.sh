@@ -9,8 +9,8 @@
 # 1. scripts/check-plan.sh: plans and refuses deletes, replaces, storage and
 #    disk changes. Stops here if there's nothing to do.
 # 2. Shows the summary (and, for guests, each setting that changes) and asks.
-# 3. On yes: applies exactly that plan. Nothing here writes to ZFS, not even
-#    a snapshot (project rule: nothing on ZFS changes).
+# 3. On yes, applies exactly that plan. Nothing here touches the ZFS pools
+#    (no snapshots): the pools are yours alone.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"

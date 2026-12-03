@@ -22,9 +22,8 @@ ansible-playbook playbooks/updates.yml
 ```
 
 - **Host and containers:** every upgradable package (`apt dist-upgrade`, no
-  autoremove). Proxmox upgrades can bring a new kernel; make sure the
-  guests' vzdump/PBS backups are recent first (no ZFS snapshots: nothing on
-  ZFS changes).
+  autoremove). Proxmox upgrades can bring a new kernel. Nothing here
+  touches the ZFS pools.
 - **AdGuard Home:** its own updater (`AdGuardHome --update`). DNS is down
   for a few seconds while it restarts.
 - **Container template:** the newest Debian build, so a rebuilt container

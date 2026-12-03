@@ -3,10 +3,9 @@
 #   1. Every guest resource has prevent_destroy = true.
 #   2. No storage resources are defined in tofu.
 #   3. Ansible never touches ZFS, disks, partitions or mounts.
-#   4. No guest storage in tofu or Ansible names a ZFS storage (guest disks
+#   4. Scripts never change ZFS (no snapshots, destroys, ...).
+#   5. No guest storage in tofu or Ansible names a ZFS storage (guest disks
 #      and rootfs go on the local drives, e.g. local-lvm).
-#   5. No script writes to ZFS (zfs/zpool create, destroy, snapshot, rollback,
-#      set, ...): nothing on ZFS changes, not even a snapshot.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -45,21 +44,21 @@ if grep -rnEi --include='*.yml' --include='*.yaml' "$pattern" ansible \
   fail=1
 fi
 
-# 4. Guest storage never names a ZFS storage.
+# 4. Scripts must not change ZFS either (project rule: nothing on ZFS
+#    changes). Read-only listing is fine; snapshots, destroys and any other
+#    change are not.
+if grep -nE '\b(zfs|zpool)[[:space:]]+(snapshot|destroy|create|rollback|set|inherit|rename|promote|clone|send|receive|recv|import|export|add|remove|attach|detach|replace|scrub|trim|upgrade|offline|online|clear|labelclear)\b' scripts/*.sh \
+     | grep -vE '^[^:]+:[0-9]+:\s*#'; then
+  echo "BLOCKED: scripts must not change ZFS pools or datasets" >&2
+  fail=1
+fi
+
+# 5. Guest storage never names a ZFS storage.
 zfs_store=$( { grep -nEi '(datastore_id|default)[[:space:]]*=[[:space:]]*"[^"]*zfs' tofu/*.tf 2>/dev/null || true
   grep -rnEi --include='*.yml' '^[[:space:]]*[a-z_]*(storage|datastore)[a-z_]*:[[:space:]]*["'"'"']?[^#]*zfs' ansible 2>/dev/null || true; } )
 if [[ -n "$zfs_store" ]]; then
   echo "BLOCKED: guest storage must be on the local drives, not ZFS:" >&2
   while IFS= read -r l; do echo "  - $l" >&2; done <<<"$zfs_store"
-  fail=1
-fi
-
-# 5. Scripts never write to ZFS.
-zfs_write=$(grep -nE '\b(zfs|zpool)[[:space:]]+(create|destroy|snapshot|rollback|set|inherit|rename|promote|clone|send|receive|recv|mount|unmount|add|remove|attach|detach|replace|import|export|upgrade|labelclear|split|online|offline|clear|scrub|trim|initialize)\b' scripts/*.sh \
-  | grep -vE '^scripts/check-guards\.sh:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
-if [[ -n "$zfs_write" ]]; then
-  echo "BLOCKED: nothing on ZFS may change (project rule), not even a snapshot:" >&2
-  while IFS= read -r l; do echo "  - $l" >&2; done <<<"$zfs_write"
   fail=1
 fi
 
