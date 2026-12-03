@@ -39,8 +39,12 @@ every PR (GitHub Actions).
 # On the node
 pveum user add tofu@pve
 pveum user token add tofu@pve automation --privsep 1
+pveum acl modify / --users tofu@pve --roles PVEAuditor
 pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
 ```
+
+The token is privilege-separated, so it only gets what both it **and** the
+user `tofu@pve` have: both need the role.
 
 Store the token in Bitwarden as `proxmox/api-token` (docs/BITWARDEN.md).
 `tofu plan` and the import apply only read from Proxmox and write local
@@ -64,7 +68,9 @@ pveum role add TofuGuests -privs "VM.Allocate VM.Audit VM.Clone \
   VM.Migrate VM.PowerMgmt Datastore.AllocateSpace Datastore.Audit \
   SDN.Use Sys.Audit"
 
+pveum acl modify / --users tofu@pve --roles TofuGuests
 pveum acl modify / --tokens 'tofu@pve!automation' --roles TofuGuests
+pveum acl delete / --users tofu@pve --roles PVEAuditor
 pveum acl delete / --tokens 'tofu@pve!automation' --roles PVEAuditor
 ```
 

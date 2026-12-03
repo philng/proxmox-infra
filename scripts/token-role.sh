@@ -36,7 +36,15 @@ ssh -o BatchMode=yes "$pve_ssh" MODE="$mode" TOKEN="'$token'" PRIVS="'$privs'" b
 set -euo pipefail
 roles() {
   pveum acl list --output-format json \
-    | python3 -c 'import json,os,sys; print(" ".join(sorted(a["roleid"] for a in json.load(sys.stdin) if a.get("ugid")==os.environ["TOKEN"] and a.get("path")=="/")))'
+    | python3 -c 'import json,sys; print(" ".join(sorted(a["roleid"] for a in json.load(sys.stdin) if a.get("ugid")==sys.argv[1] and a.get("path")=="/")) or "none")' "$1"
+}
+# A privilege-separated token only gets what both it AND its user have, so
+# the user tofu@pve always gets the same role as the token.
+set_role() { # $1 = role to have, $2 = role to drop
+  pveum acl modify / --users tofu@pve --roles "$1"
+  pveum acl modify / --tokens "$TOKEN" --roles "$1"
+  pveum acl delete / --users tofu@pve --roles "$2" 2>/dev/null || true
+  pveum acl delete / --tokens "$TOKEN" --roles "$2" 2>/dev/null || true
 }
 pveum user token list tofu@pve --output-format json | grep -q '"tokenid":"automation"' \
   || { echo "Token $TOKEN not found. Run scripts/setup-bitwarden.sh with PVE_SSH first." >&2; exit 1; }
@@ -49,13 +57,12 @@ case $MODE in
     else
       pveum role add TofuGuests -privs "$PRIVS"
     fi
-    pveum acl modify / --tokens "$TOKEN" --roles TofuGuests
-    pveum acl delete / --tokens "$TOKEN" --roles PVEAuditor 2>/dev/null || true
+    set_role TofuGuests PVEAuditor
     ;;
   readonly)
-    pveum acl modify / --tokens "$TOKEN" --roles PVEAuditor
-    pveum acl delete / --tokens "$TOKEN" --roles TofuGuests 2>/dev/null || true
+    set_role PVEAuditor TofuGuests
     ;;
 esac
-echo "$TOKEN on /: $(roles)"
+echo "tofu@pve on /: $(roles tofu@pve)"
+echo "$TOKEN on /: $(roles "$TOKEN")"
 REMOTE

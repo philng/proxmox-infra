@@ -323,7 +323,11 @@ else
 set -e
 pveum user list --output-format json | grep -q '"userid":"tofu@pve"' \
   || pveum user add tofu@pve --comment "OpenTofu (proxmox-infra)" >/dev/null
+# A privilege-separated token gets the intersection of its own ACL and its
+# user's, so the user needs the role too.
+pveum acl modify / --users tofu@pve --roles PVEAuditor
 if pveum user token list tofu@pve --output-format json | grep -q '"tokenid":"automation"'; then
+  pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
   echo "EXISTS"; exit 0
 fi
 value=$(pveum user token add tofu@pve automation --privsep 1 --output-format json \
@@ -344,6 +348,7 @@ REMOTE
     echo "    No SSH login to the node, so create the token there yourself:"
     echo "      pveum user add tofu@pve"
     echo "      pveum user token add tofu@pve automation --privsep 1"
+    echo "      pveum acl modify / --users tofu@pve --roles PVEAuditor"
     echo "      pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor"
   fi
   if [[ -z "$pve_token" ]]; then

@@ -4,6 +4,7 @@
 #   source scripts/load-secrets.sh
 #   scripts/adopt-guests.sh adguard fileserver           # names as in Proxmox
 #   scripts/adopt-guests.sh files=fileserver-01          # tofu name=Proxmox name
+#   scripts/adopt-guests.sh adguard=101                  # tofu name=VMID
 #
 # What it does (it never changes anything on the node):
 #   1. Looks up each guest's VMID and type (LXC or VM) through the Proxmox API,
@@ -50,6 +51,11 @@ curl_opts=(-fsS -H "Authorization: PVEAPIToken=$token")
 guests_json=$(curl "${curl_opts[@]}" \
   "${PROXMOX_VE_ENDPOINT%/}/api2/json/cluster/resources?type=vm" | jq '.data')
 unset token
+if [[ "$(jq length <<<"$guests_json")" == 0 ]]; then
+  die "the API token can't see any guests. It's privilege-separated, so the user
+  tofu@pve needs the role as well as the token. Fix it with:
+    scripts/token-role.sh readonly"
+fi
 
 cd "$tofu_dir"
 state=$(tofu state list 2>/dev/null || true)
@@ -62,9 +68,10 @@ for arg in "$@"; do
   pve_name=${arg#*=}
   [[ "$tf_name" =~ ^[a-z][a-z0-9_-]*$ ]] || die "bad tofu name: $tf_name"
 
-  match=$(jq -c --arg n "$pve_name" '[.[] | select(.name == $n)]' <<<"$guests_json")
+  # Match by Proxmox name, or by VMID (e.g. adguard=101).
+  match=$(jq -c --arg n "$pve_name" '[.[] | select(.name == $n or (.vmid | tostring) == $n)]' <<<"$guests_json")
   case $(jq length <<<"$match") in
-    0) die "no guest named '$pve_name' on Proxmox. Existing: $(jq -r '[.[].name] | join(", ")' <<<"$guests_json")" ;;
+    0) die "no guest named '$pve_name' on Proxmox. The token can see: $(jq -r '[.[] | "\(.vmid) \(.name)"] | join(", ")' <<<"$guests_json")" ;;
     1) ;;
     *) die "more than one guest is named '$pve_name'. Use a unique name." ;;
   esac
