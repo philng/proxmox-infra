@@ -6,6 +6,7 @@
 #   tofu/state-passphrase    encrypts state (read by scripts/load-secrets.sh)
 #   tailscale/oauth-client-id, tailscale/oauth-client-secret
 #                            manage the tailnet policy (tailscale.tf)
+#   haos/backup-encryption-key  Home Assistant's backup key (docs/HAOS.md)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key
