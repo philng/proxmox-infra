@@ -14,7 +14,7 @@ pools, datasets, disks or Proxmox storage entries. See
 [docs/SAFETY.md](docs/SAFETY.md) for the guardrails and the pre-apply routine.
 
 ```
-scripts/   safety checks (plan check, pre-apply backup + snapshot, guards)
+scripts/   safety checks (plan check, pre-apply ZFS snapshot, guards)
 docs/      SAFETY.md
 ```
 
@@ -113,7 +113,7 @@ The key rules (the script enforces both):
 
 ```sh
 source scripts/load-secrets.sh              # Bitwarden -> env
-scripts/apply.sh                            # plan check, backups + ZFS snapshot, confirm, apply
+scripts/apply.sh                            # plan check, ZFS snapshot, confirm, apply
 
 cd ansible
 ansible-playbook playbooks/proxmox-host.yml                 # repos, baseline
