@@ -51,7 +51,7 @@
 
     - name: Read the share restrictions from the repo
       ansible.builtin.set_fact:
-        lan_ok: "{{ fileserver_allowed_clients + ['127.0.0.1', 'localhost', '::1'] }}"
+        lan_ok: "{{ fileserver_allowed_clients + (fileserver_lan_v6 | default([])) + ['127.0.0.1', 'localhost', '::1'] }}"
         smb_allow: >-
           {{ (lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
               if (app_dir ~ '/smb.conf') is file else '')
@@ -71,7 +71,7 @@
         fail_msg: >-
           files/apps/{{ inventory_hostname }}/smb.conf must limit Samba to the LAN.
           Put this in its [global] section (and no other "hosts allow" lines):
-          hosts allow = {{ fileserver_allowed_clients | join(' ') }} 127.0.0.1.
+          hosts allow = {{ (smb_hosts_allow | default(fileserver_allowed_clients + ['127.0.0.1'])) | join(' ') }}.
           Found: {{ smb_allow | default([]) | join(' | ') or 'no hosts allow line' }}
         quiet: true
       when: (app_dir ~ '/smb.conf') is file

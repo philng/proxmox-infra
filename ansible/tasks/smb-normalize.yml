@@ -4,22 +4,55 @@
 # the change shows up in `git diff`. Used by app-config-pull.yml after a
 # pull and by app-config.yml before a push. Safe to re-run.
 
-# File sharing is LAN-only (host_vars/fileserver/network.yml). If the live
-# config has no restriction yet, add one so the repo copy is LAN-only and
-# app-config.yml accepts it. Shows up in `git diff` for you to review.
+# File sharing is LAN-only (host_vars/fileserver/network.yml). hosts allow in
+# [global] is set to fileserver_allowed_clients plus the IPv6 prefixes of the
+# fileserver's own LAN interface (Macs often connect over IPv6), never
+# Tailscale's. Shows up in `git diff` for you to review.
+- name: Never allow Tailscale ranges
+  ansible.builtin.assert:
+    that: >-
+      fileserver_allowed_clients
+      | select('match', '^(100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.|fd7a:115c:a1e0:)')
+      | list | length == 0
+    fail_msg: >-
+      fileserver_allowed_clients / home_lan_cidrs name a Tailscale range. File sharing
+      is LAN-only; remove it from group_vars/all/lan.yml.
+    quiet: true
+
+- name: Read the fileserver's LAN IPv6 prefixes
+  ansible.builtin.command: >-
+    ip -6 route show dev {{ ansible_facts['default_ipv4']['interface'] | default('eth0') }}
+  register: lan_v6_routes
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: fileserver_allow_ipv6_lan | default(true) | bool
+
+- name: Work out who may use Samba
+  ansible.builtin.set_fact:
+    # On-link ULA (fc00::/7) and global (2000::/3) prefixes only; never
+    # link-local, never Tailscale (fd7a:115c:a1e0::/48).
+    fileserver_lan_v6: >-
+      {{ (lan_v6_routes.stdout_lines | default([]))
+         | map('split') | map('first')
+         | select('match', '^(f[cd]|[23][0-9a-f])[0-9a-f]{0,2}:[0-9a-f:]*/[0-9]+$')
+         | reject('match', '^fd7a:115c:a1e0:')
+         | unique | list }}
+- name: Hosts allowed by Samba
+  ansible.builtin.set_fact:
+    smb_hosts_allow: "{{ (fileserver_allowed_clients + fileserver_lan_v6 + ['127.0.0.1', '::1']) | unique }}"
+
 - name: Limit Samba to the LAN in the repo copy
   ansible.builtin.lineinfile:
     path: "{{ app_dir }}/smb.conf"
+    regexp: '^[ \t]*(hosts allow|allow hosts)[ \t]*='
     insertafter: '^\[global\]'
     firstmatch: true
-    line: "\thosts allow = {{ (fileserver_allowed_clients + ['127.0.0.1']) | join(' ') }}"
+    line: "\thosts allow = {{ smb_hosts_allow | join(' ') }}"
     mode: "0644"
   delegate_to: localhost
   become: false
   check_mode: false # edits the repo copy only; review with git diff
-  when: >-
-    lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
-    is not search('^[ \t]*(hosts allow|allow hosts)[ \t]*=', multiline=True, ignorecase=True)
 
 # No printer sharing: Debian's default smb.conf shares every printer
 # ([printers], [print$]) and runs the print spooler service. Drop both

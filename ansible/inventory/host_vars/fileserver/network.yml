@@ -4,5 +4,10 @@
 # else (a wildcard, a Tailscale 100.x address, or no restriction at all).
 # The tailnet policy (tofu/tailscale.tf) also blocks SMB and NFS.
 # If you move the fileserver to a VLAN (docs/NETWORK.md), add that subnet.
-fileserver_allowed_clients:
-  - "{{ home_lan_cidr }}"
+# By default: all your home networks (group_vars/all/lan.yml).
+fileserver_allowed_clients: "{{ home_lan_cidrs }}"
+
+# Also allow the IPv6 prefixes on the fileserver's own LAN interface (read
+# from the guest on every run, never Tailscale's). Macs often reach the
+# fileserver over IPv6, so without this they're refused.
+fileserver_allow_ipv6_lan: true
