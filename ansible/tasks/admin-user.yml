@@ -56,11 +56,25 @@
   ansible.builtin.set_fact:
     admin_sudo_group: "{{ 'wheel' if ansible_facts['os_family'] == 'RedHat' else 'sudo' }}"
 
+# Where admin_user must own existing files (host_vars/fileserver/users.yml),
+# it takes over the account that owns them, keeping its ID.
+- name: Take over the account that owns the files
+  ansible.builtin.include_tasks: admin-user-takeover.yml
+  when: admin_user_takes_over is defined
+
+- name: Does your account exist?
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ admin_user }}"
+    fail_key: false
+
 # An existing account (e.g. a Samba user of the same name) keeps its UID,
-# home and files; it gets a login shell and the sudo group.
+# home and files; it gets a login shell and the sudo group. A new one gets
+# admin_user_uid where host_vars set it.
 - name: Your account
   ansible.builtin.user:
     name: "{{ admin_user }}"
+    uid: "{{ admin_user_uid if (admin_user_uid is defined and ansible_facts.getent_passwd[admin_user] is none) else omit }}"
     shell: /bin/bash
     create_home: true
     groups: ["{{ admin_sudo_group }}"]

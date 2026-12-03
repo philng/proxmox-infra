@@ -61,46 +61,26 @@ Set `root_ssh_in_guests: true` and run `users.yml` to turn root SSH back on.
 
 ## Moving the file shares from nas to philng
 
-The fileserver already has a `philng` account, so its files and UID stay.
+The shared files belong to ID 1000, which was the `nas` account. Files store
+the number, not the name, so `users.yml` renames nas to philng on the
+fileserver (`host_vars/fileserver/users.yml`): every file then shows philng
+and nothing is re-owned or changes permissions. The old philng account
+(ID 1001) goes; its home folder is kept as `/home/philng.uid1001`. nas's
+Samba login goes and philng's stays, and nas moves to `samba_users_absent`
+in your `samba.yml`. philng stays in the `nas_shares` group the files
+belong to, so adding another person later is just group membership.
 
-1. **Add philng to Samba, and keep nas for now.** In
-   `ansible/inventory/host_vars/fileserver/samba.yml`:
-   ```yaml
-   samba_users:
-     - nas
-     - philng
-   ```
-   Then run `scripts/apply.sh`, which makes `samba/philng/password` in
-   Bitwarden.
-2. **Let philng into the shares.** In `ansible/files/apps/fileserver/smb.conf`,
-   add `philng` wherever `nas` is named (`valid users`, `write list`, and
-   similar). For example, `valid users = nas` becomes
-   `valid users = nas philng`.
-3. **Leave the files alone.** See who owns them with
-   `pct exec 100 -- ls -ln <share path>`. If the owner is `nas`, add
-   `force user = nas` to that share, so files keep being read and written as
-   nas and nothing gets re-owned. Skip this if a share already has a
-   `force user`.
-4. **Push, and give philng its Bitwarden password in Samba:**
+1. **Make sure philng's Samba login works** (you connect as philng today).
+2. **Preview, then run** (Samba restarts, so your Mac reconnects):
    ```sh
-   cd ansible
-   VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --check --diff -e '{"samba_reset_users": ["philng"]}'
-   VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --diff -e '{"samba_reset_users": ["philng"]}'
+   source scripts/load-secrets.sh && cd ansible
+   ansible-playbook playbooks/users.yml --limit fileserver --check --diff
+   ansible-playbook playbooks/users.yml --limit fileserver --diff
    ```
-   Leave out the `-e ...` if you'd rather keep philng's current Samba password.
-5. **Check from your Mac.** In Finder, press Cmd-K and connect to
-   `smb://fileserver.home.arpa/<share>` (or the LAN IP) as `philng`. Open a
-   file, then make and delete one. Do the same on any other device that
-   used nas, and save the new login there.
-6. **Remove nas** once everything works as philng. In smb.conf, take `nas`
-   out of the share lines, but leave `force user = nas`, which is the Linux
-   account and stays. In `samba.yml`, move nas to the removal list:
-   ```yaml
-   samba_users:
-     - philng
-   samba_users_absent:
-     - nas
-   ```
-   Then run the preview and the push from step 4 without the `-e`. The
-   preview says "Would remove the Samba login for nas". Only the Samba login
-   goes. The Linux account and the files stay.
+   The preview says "Would rename nas (ID 1000) to philng".
+3. **Check from your Mac.** In Finder, press Cmd-K and connect to
+   `smb://fileserver.home.arpa/<share>` (or the LAN IP) as philng. Make and
+   delete a file. Save the philng login on any other device that used nas.
+
+Running it again does nothing. On a rebuilt container philng is simply
+created with ID 1000.
