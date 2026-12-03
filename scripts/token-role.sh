@@ -31,9 +31,17 @@ privs="VM.Allocate VM.Audit VM.Clone VM.Config.CDROM VM.Config.CPU \
 VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory \
 VM.Config.Network VM.Config.Options VM.Migrate VM.PowerMgmt \
 Datastore.AllocateSpace Datastore.Audit SDN.Use Sys.Audit"
+# Read-only guest agent access (VM IPs, e.g. HAOS's). Proxmox 9 split it out
+# of VM.Monitor; it's only added where the node knows the privilege.
+optional_privs="VM.GuestAgent.Audit"
 
-ssh -o BatchMode=yes "$pve_ssh" MODE="$mode" TOKEN="'$token'" PRIVS="'$privs'" bash -s <<'REMOTE'
+ssh -o BatchMode=yes "$pve_ssh" MODE="$mode" TOKEN="'$token'" PRIVS="'$privs'" OPTIONAL_PRIVS="'$optional_privs'" bash -s <<'REMOTE'
 set -euo pipefail
+# Add the optional privileges this Proxmox version has (any built-in role lists them).
+known=$(pveum role list --output-format json)
+for p in $OPTIONAL_PRIVS; do
+  if grep -qF "$p" <<<"$known"; then PRIVS="$PRIVS $p"; fi
+done
 roles() {
   pveum acl list --output-format json \
     | python3 -c 'import json,sys; print(" ".join(sorted(a["roleid"] for a in json.load(sys.stdin) if a.get("ugid")==sys.argv[1] and a.get("path")=="/")) or "none")' "$1"
