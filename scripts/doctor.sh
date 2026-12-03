@@ -204,6 +204,11 @@ else
     --data-urlencode "client_id=$ts_id" --data-urlencode "client_secret=$ts_secret" \
     https://api.tailscale.com/api/v2/oauth/token || true)
   if [[ "$code" == 200 ]]; then ok "Tailscale OAuth credential works"; else fail "Tailscale rejects the OAuth credential (HTTP $code)" "re-create it (docs/TAILSCALE.md) and update both secrets"; fi
+  if [[ "${TF_VAR_tailscale_owner:-}" == *@* ]]; then
+    ok "tailnet policy owner: $TF_VAR_tailscale_owner (must match admin console > Users exactly)"
+  else
+    fail "TF_VAR_tailscale_owner isn't set" "add TF_VAR_tailscale_owner=\"<your login from admin console > Users>\" to .env; the policy only lets that login in"
+  fi
 fi
 unset ts_id ts_secret api_token
 

@@ -15,10 +15,15 @@
 #   policy_file             always
 #   auth_keys (tag:homelab) and dns   when tailscale_manage_keys_and_dns = true
 
+# Your login is personal, so it isn't in git: put it in .env as
+#   TF_VAR_tailscale_owner="you@gmail.com"
+# (exactly as admin console > Users shows it). The policy only lets this login
+# in, so a wrong value cuts off your own devices; tofu refuses to write the
+# policy without one.
 variable "tailscale_owner" {
-  description = "Your Tailscale login, e.g. philng@github or you@gmail.com (admin console > Users)"
+  description = "Your Tailscale login exactly as admin console > Users shows it, e.g. you@gmail.com or name@github. Set TF_VAR_tailscale_owner in .env."
   type        = string
-  default     = "philng@github"
+  default     = ""
 }
 
 variable "tailscale_manage_keys_and_dns" {
@@ -144,6 +149,13 @@ resource "tailscale_acl" "policy" {
   acl                        = jsonencode(local.tailnet_policy)
   overwrite_existing_content = true
   reset_acl_on_destroy       = false
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[^@\\s]+@[^@\\s]+$", var.tailscale_owner))
+      error_message = "Set TF_VAR_tailscale_owner in .env to your Tailscale login exactly as admin console > Users shows it (e.g. you@gmail.com). The policy only lets that login in."
+    }
+  }
 }
 
 # --- MagicDNS and the auth key (tailscale_manage_keys_and_dns) --------------

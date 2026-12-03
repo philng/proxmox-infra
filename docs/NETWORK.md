@@ -23,8 +23,10 @@ layers, each covering a different path:
 Setup: create the OAuth trust credential described in
 [TAILSCALE.md](TAILSCALE.md) (policy file, DNS and auth key scopes); `scripts/setup-bitwarden.sh` stores
 it in Bitwarden.
-Check that `tailscale_owner` (default `philng@github`) matches your login on
-the *Users* page.
+Put your login, exactly as the admin console's *Users* page shows it, in
+`.env` as `TF_VAR_tailscale_owner="you@gmail.com"`. It stays out of git. The
+policy only lets that login in, so tofu won't write the policy without it,
+and `scripts/doctor.sh` checks that it's set.
 
 **The first apply replaces your current policy.** Anything you added in the
 admin console that isn't here will be removed.
