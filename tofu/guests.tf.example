@@ -47,6 +47,8 @@ resource "proxmox_virtual_environment_container" "example" {
       mount_point,        # extra volumes and bind mounts of ZFS datasets
       device_passthrough, # /dev/net/tun for Tailscale, added by Ansible
       operating_system,   # template_file_id is a placeholder (see above)
+      cpu[0].units,                 # imported as 0, which the provider rejects in code
+      initialization[0].entrypoint, # imported as "", same
     ]
   }
 }
