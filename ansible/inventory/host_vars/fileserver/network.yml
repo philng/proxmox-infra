@@ -1,0 +1,8 @@
+# Who may use the fileserver's shares. File sharing is LAN-only: Samba
+# (hosts allow) and NFS (/etc/exports) may only name these networks or
+# hosts, and app-config.yml refuses to push a config that names anything
+# else (a wildcard, a Tailscale 100.x address, or no restriction at all).
+# The tailnet policy (tofu/tailscale.tf) also blocks SMB and NFS.
+# If you move the fileserver to a VLAN (docs/NETWORK.md), add that subnet.
+fileserver_allowed_clients:
+  - "{{ home_lan_cidr }}"

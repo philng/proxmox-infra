@@ -81,9 +81,21 @@ never locks you out of the web UI.
 | Homelab → home LAN | **Block**, except the rules below |
 | HAOS → Lutron bridge | Allow TCP 23, 8081, 8083 to the bridge's IP |
 | HAOS ↔ home LAN discovery | mDNS (UDP 5353) reflector between home LAN and homelab, for HomeKit, Cast and other discovered devices |
-| Home LAN → homelab | Allow 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445 (fileserver), 22 |
+| Home LAN → homelab | Allow 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445, 111 and 2049 (fileserver: SMB and NFS), 22 |
 | Homelab → homelab | Block between clients if the UniFi zone supports it (the Proxmox firewall covers this anyway) |
 | DNS | If AdGuard is the home LAN's DNS, allow home LAN → AdGuard 53 |
 
 If any of these change in UniFi, update `firewall.yml` and `guest_vlan_ids`
 here to match.
+
+**The fileserver is LAN-only.** SMB and NFS are reachable from the home LAN
+and nowhere else:
+- The tailnet policy grants no SMB/NFS ports, refuses them in
+  `homelab_ports`, and its tests prove you can't reach 139, 445, 111 or
+  2049 over Tailscale.
+- Samba's `hosts allow` and `/etc/exports` may only name the networks in
+  `ansible/inventory/host_vars/fileserver/network.yml`; `app-config.yml`
+  refuses to push anything else (docs/APP-CONFIG.md).
+- The Proxmox firewall (when on) only accepts those ports from the home LAN.
+- Your router must not port-forward 139, 445, 111 or 2049. Nothing in this
+  repo can check that; look in UniFi under port forwarding.

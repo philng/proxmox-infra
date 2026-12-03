@@ -42,6 +42,46 @@
         quiet: true
       when: (app_dir ~ '/smb.conf') is file
 
+    # --- LAN-only file sharing (inventory/host_vars/fileserver/network.yml) ---
+
+    - name: Read the share restrictions from the repo
+      ansible.builtin.set_fact:
+        lan_ok: "{{ fileserver_allowed_clients + ['127.0.0.1', 'localhost', '::1'] }}"
+        smb_allow: >-
+          {{ (lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
+              if (app_dir ~ '/smb.conf') is file else '')
+             | regex_findall('(?im)^[ \t]*(?:hosts allow|allow hosts)[ \t]*=[ \t]*(.*)$') }}
+        nfs_clients: >-
+          {{ ((lookup('ansible.builtin.file', app_dir ~ '/exports')
+               if (app_dir ~ '/exports') is file else '').splitlines()
+              | map('trim') | reject('match', '^(#|$)')
+              | map('regex_replace', '^[^ \t]+[ \t]*', '') | map('split') | flatten
+              | map('regex_replace', '\(.*$', '') | list) }}
+
+    - name: Samba only answers the LAN
+      ansible.builtin.assert:
+        that:
+          - smb_allow | length > 0
+          - smb_allow | map('regex_replace', ',', ' ') | map('split') | flatten | reject('in', lan_ok) | list | length == 0
+        fail_msg: >-
+          files/apps/{{ inventory_hostname }}/smb.conf must limit Samba to the LAN.
+          Put this in its [global] section (and no other "hosts allow" lines):
+          hosts allow = {{ fileserver_allowed_clients | join(' ') }} 127.0.0.1.
+          Found: {{ smb_allow | default([]) | join(' | ') or 'no hosts allow line' }}
+        quiet: true
+      when: (app_dir ~ '/smb.conf') is file
+
+    - name: NFS only exports to the LAN
+      ansible.builtin.assert:
+        that: nfs_clients | reject('in', lan_ok) | list | length == 0
+        fail_msg: >-
+          files/apps/{{ inventory_hostname }}/exports may only export to
+          {{ fileserver_allowed_clients | join(', ') }}, e.g.
+          /tank/share {{ fileserver_allowed_clients[0] }}(rw,sync,no_subtree_check).
+          Not allowed: {{ nfs_clients | reject('in', lan_ok) | map('regex_replace', '^$', '(everyone)') | join(', ') }}
+        quiet: true
+      when: (app_dir ~ '/exports') is file
+
     - name: Samba smb.conf
       ansible.builtin.copy:
         src: "{{ app_dir }}/smb.conf"
