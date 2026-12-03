@@ -128,7 +128,7 @@ if [[ "$code" =~ ^(200|401)$ ]]; then
   reachable=1
   ok "API reachable at $endpoint"
 elif [[ "$code" == 000 && ${#curl_k[@]} == 0 ]] && curl -ks -o /dev/null --connect-timeout 5 "$endpoint/api2/json/version"; then
-  fail "API at $endpoint has a self-signed certificate" "set PROXMOX_VE_INSECURE=\"true\" in .env"
+  fail "API at $endpoint has a self-signed certificate" "re-run scripts/setup-bitwarden.sh (it detects the certificate and sets PROXMOX_VE_INSECURE)"
 else
   fail "can't reach the API at $endpoint (HTTP $code)" "check the address (scripts/setup-bitwarden.sh --node <LAN IP>) and that you're on that network"
 fi
@@ -207,7 +207,7 @@ else
   if [[ "${TF_VAR_tailscale_owner:-}" == *@* ]]; then
     ok "tailnet policy owner: $TF_VAR_tailscale_owner (must match admin console > Users exactly)"
   else
-    fail "TF_VAR_tailscale_owner isn't set" "add TF_VAR_tailscale_owner=\"<your login from admin console > Users>\" to .env; the policy only lets that login in"
+    fail "TF_VAR_tailscale_owner isn't set" "scripts/setup-bitwarden.sh (reads it from the Tailscale app and saves it to .env); the policy only lets that login in"
   fi
 fi
 unset ts_id ts_secret api_token

@@ -21,7 +21,8 @@
 #   - stores proxmox/api-token: creates the read-only Proxmox token on the
 #     node over SSH (PVE_SSH), or asks you to paste it if SSH doesn't work
 #   - asks for the Tailscale OAuth client (Enter skips; re-run to add it later)
-#   - fills in your tailnet name from the Tailscale app on this computer
+#   - fills in your tailnet name and your Tailscale login (the policy owner)
+#     from the Tailscale app on this computer
 #     (ansible/inventory/group_vars/all/tailscale.yml and the Proxmox URL)
 set -euo pipefail
 
@@ -124,6 +125,64 @@ ts_vars="$repo/ansible/inventory/group_vars/all/tailscale.yml"
 if [[ -n "$suffix" ]] && grep -q '^tailscale_tailnet: tail0000.ts.net' "$ts_vars"; then
   sed -i.bak "s/^tailscale_tailnet: tail0000.ts.net/tailscale_tailnet: $suffix/" "$ts_vars" && rm -f "$ts_vars.bak"
   step "Tailnet is $suffix (saved to group_vars/all/tailscale.yml; commit it)"
+fi
+
+# --- Your Tailscale login (the tailnet policy only lets this login in) ------
+# Read from the Tailscale app on this computer, confirmed once, saved to .env
+# as TF_VAR_tailscale_owner (not git). Re-running keeps it unless it changed.
+ts_login=""
+if [[ -n "$ts_cli" ]]; then
+  ts_login=$("$ts_cli" status --json 2>/dev/null \
+    | jq -r '(.Self.UserID | tostring) as $id | .User[$id].LoginName // empty' || true)
+fi
+ts_owner=$(env_get TF_VAR_tailscale_owner)
+if [[ -n "$ts_login" && "$ts_owner" == "$ts_login" ]]; then
+  step "Tailscale login is $ts_owner"
+elif [[ -n "$ts_login" ]]; then
+  step "Tailscale login"
+  [[ -n "$ts_owner" ]] && echo "    .env has $ts_owner, but this computer is signed in as $ts_login."
+  read -r -p "    Use $ts_login as the tailnet policy owner? [Y/n] " ans </dev/tty
+  if [[ ! "$ans" =~ ^[Nn] ]]; then
+    env_set TF_VAR_tailscale_owner "$ts_login"
+    echo "    Saved to .env as TF_VAR_tailscale_owner."
+  fi
+elif [[ -z "$ts_owner" ]]; then
+  step "Tailscale login"
+  echo "    The Tailscale app isn't signed in on this computer, so type your login"
+  echo "    exactly as the admin console's Users page shows it (e.g. you@gmail.com)."
+  read -r -p "    Tailscale login (Enter to skip): " ans </dev/tty
+  if [[ "$ans" == *@* ]]; then
+    env_set TF_VAR_tailscale_owner "$ans"
+    echo "    Saved to .env as TF_VAR_tailscale_owner."
+  else
+    echo "    Skipped. tofu won't write the tailnet policy until it's set; re-run this script."
+  fi
+fi
+unset ts_login ts_owner
+
+# --- Guests on hold --------------------------------------------------------
+# fedora is on hold: comment it out of an existing hosts.yml so playbooks
+# don't try to reach it. Uncomment it there when it exists. Safe to re-run.
+inv_file="$repo/ansible/inventory/hosts.yml"
+if [[ -f "$inv_file" ]] && grep -qE '^ {12}fedora:[[:space:]]*$' "$inv_file"; then
+  python3 -I - "$inv_file" <<'PY'
+import re, sys
+path = sys.argv[1]
+lines = open(path).read().splitlines()
+out, inside = [], False
+for line in lines:
+    if re.match(r"^ {12}fedora:\s*$", line):
+        inside = True
+        out.append("            # fedora:  (on hold; uncomment when the VM exists)")
+        continue
+    if inside and re.match(r"^ {14}\S", line):
+        out.append("            # " + line.strip())
+        continue
+    inside = False
+    out.append(line)
+open(path, "w").write("\n".join(out) + "\n")
+PY
+  step "fedora is on hold: commented out of ansible/inventory/hosts.yml"
 fi
 
 # Proxmox answers /api2/json/version with 401 when reachable and not logged in.

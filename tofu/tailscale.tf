@@ -15,9 +15,8 @@
 #   policy_file             always
 #   auth_keys (tag:homelab) and dns   when tailscale_manage_keys_and_dns = true
 
-# Your login is personal, so it isn't in git: put it in .env as
-#   TF_VAR_tailscale_owner="you@gmail.com"
-# (exactly as admin console > Users shows it). The policy only lets this login
+# Your login is personal, so it isn't in git: scripts/setup-bitwarden.sh reads
+# it from the Tailscale app and saves it to .env as TF_VAR_tailscale_owner. The policy only lets this login
 # in, so a wrong value cuts off your own devices; tofu refuses to write the
 # policy without one.
 variable "tailscale_owner" {
@@ -153,7 +152,7 @@ resource "tailscale_acl" "policy" {
   lifecycle {
     precondition {
       condition     = can(regex("^[^@\\s]+@[^@\\s]+$", var.tailscale_owner))
-      error_message = "Set TF_VAR_tailscale_owner in .env to your Tailscale login exactly as admin console > Users shows it (e.g. you@gmail.com). The policy only lets that login in."
+      error_message = "TF_VAR_tailscale_owner isn't set. Run scripts/setup-bitwarden.sh: it reads your login from the Tailscale app and saves it to .env. The policy only lets that login in."
     }
   }
 }
