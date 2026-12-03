@@ -43,7 +43,7 @@ placeholder() { [[ -z "$1" || "$1" == *tail0000* || "$1" == *00000000-0000* || "
 
 # --- Tools -----------------------------------------------------------------
 section "Tools"
-for t in tofu jq bws curl ssh python3; do
+for t in tofu jq bws bw curl ssh python3; do
   if command -v "$t" >/dev/null; then ok "$t"; else fail "$t not found" "scripts/bootstrap.sh (then open a new terminal)"; fi
 done
 if command -v tofu >/dev/null; then
