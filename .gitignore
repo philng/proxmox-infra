@@ -24,3 +24,7 @@ ansible/inventory/group_vars/all/bitwarden_ids.yml
 # Per-repo toolchain (mise.toml)
 .venv/
 .ansible/
+
+# Python bytecode
+__pycache__/
+*.pyc
