@@ -9,7 +9,7 @@
 #   ansible-playbook playbooks/haos-image.yml
 - name: Home Assistant OS image
   hosts: proxmox
-  become: true
+  # Ansible logs in as root here, and Proxmox has no sudo, so no become.
   vars:
     haos_url: "https://github.com/home-assistant/operating-system/releases/download/{{ haos_version }}/haos_ova-{{ haos_version }}.qcow2.xz"
     haos_xz: "/var/tmp/haos_ova-{{ haos_version }}.qcow2.xz"

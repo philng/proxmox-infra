@@ -43,6 +43,8 @@ if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
   # shellcheck disable=SC1091
   source "$repo/scripts/load-secrets.sh"
 fi
+# Preflight: stop early, with the fix, if anything tofu needs is missing.
+"$repo/scripts/doctor.sh" --tofu --quiet || exit 1
 : "${PROXMOX_VE_ENDPOINT:?set PROXMOX_VE_ENDPOINT in .env}"
 
 # --- 1. Look up the guests -------------------------------------------------

@@ -1,6 +1,7 @@
 # Home Assistant OS VM.
 #
-# Before the first apply that creates it:
+# Off until you set haos_enabled = true (e.g. TF_VAR_haos_enabled=true in
+# .env), so no apply creates a VM by surprise. Before turning it on:
 #   1. ansible-playbook playbooks/haos-image.yml   (puts the image on the node)
 #   2. Use the TofuGuests token (docs/SAFETY.md). The read-only token can't
 #      create VMs.
@@ -8,6 +9,12 @@
 
 locals {
   haos = yamldecode(file("${path.module}/../ansible/inventory/group_vars/proxmox/haos.yml"))
+}
+
+variable "haos_enabled" {
+  description = "Create the Home Assistant OS VM. Leave false until the image is on the node and the token has the TofuGuests role."
+  type        = bool
+  default     = false
 }
 
 variable "haos_vm_id" {
@@ -29,6 +36,7 @@ variable "vm_bridge" {
 }
 
 resource "proxmox_virtual_environment_vm" "haos" {
+  count       = var.haos_enabled ? 1 : 0
   node_name   = var.node_name
   vm_id       = var.haos_vm_id
   name        = "haos"

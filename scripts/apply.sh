@@ -3,7 +3,7 @@
 #
 #   source scripts/load-secrets.sh
 #   scripts/apply.sh            # extra args go to tofu plan
-#   scripts/apply.sh -target=proxmox_virtual_environment_vm.haos
+#   scripts/apply.sh -target='proxmox_virtual_environment_vm.haos[0]'
 # PVE_SSH comes from .env (LAN IP or Tailscale name) unless set.
 #
 # 1. scripts/check-plan.sh: plans and refuses deletes, replaces, storage and
@@ -19,6 +19,8 @@ if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
   # shellcheck disable=SC1091
   source "$repo/scripts/load-secrets.sh"
 fi
+# Preflight: stop early, with the fix, if anything tofu needs is missing.
+"$repo/scripts/doctor.sh" --tofu --quiet || exit 1
 # PVE_SSH from the environment, else from .env (scripts/setup-bitwarden.sh).
 if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
   PVE_SSH=$(sed -n 's/^PVE_SSH="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$repo/.env")

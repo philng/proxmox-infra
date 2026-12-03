@@ -1,5 +1,5 @@
 variable "node_name" {
-  description = "Proxmox node the guests live on (shown in the left tree of the web UI)"
+  description = "Proxmox node name (the left tree of the web UI). scripts/setup-bitwarden.sh saves it to .env as TF_VAR_node_name."
   type        = string
   default     = "pve"
 }

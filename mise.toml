@@ -4,7 +4,8 @@
 # never touched.
 #
 #   scripts/bootstrap.sh   # installs mise if needed, then everything below
-#   mise run doctor        # check versions
+#   mise run doctor        # check everything (scripts/doctor.sh)
+#   mise run versions      # tool versions
 
 [tools]
 opentofu = "1.10.7" # keep in step with .github/workflows/checks.yml
@@ -28,6 +29,10 @@ run = [
 ]
 
 [tasks.doctor]
+description = "Check everything this repo needs (read-only)"
+run = "scripts/doctor.sh"
+
+[tasks.versions]
 description = "Show which tool versions this repo uses"
 run = [
   "tofu version | head -1",

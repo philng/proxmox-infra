@@ -13,13 +13,17 @@ home_lan_gateway: 192.168.1.1
 guest_firewall:
   fileserver:
     vmid: 100
-    in: ["tcp/445", "tcp/22"]
+    # SMB, plus NFSv4 (2049) and rpcbind (111). NFSv3 clients also need
+    # mountd/statd, which use random ports unless pinned in the guest.
+    in: ["tcp/445", "tcp/2049", "tcp/111", "udp/111", "tcp/22"]
   adguard:
     vmid: 101
     in: ["tcp/53", "udp/53", "tcp/80", "tcp/443", "tcp/3000", "tcp/22"]
-  fedora:
-    vmid: 102
-    in: ["tcp/22"]
+  # fedora: set its real VMID before enabling (102 is hermesagent, which
+  # this repo leaves alone for now).
+  # fedora:
+  #   vmid: 1xx
+  #   in: ["tcp/22"]
   haos:
     vmid: 110
     in: ["tcp/8123"]

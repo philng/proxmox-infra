@@ -363,6 +363,27 @@ REMOTE
 fi
 unset pve_token
 
+# --- Node name (tofu's node_name must match Proxmox's, e.g. "dangerface") ---
+if has proxmox/api-token && [[ -n "$(env_get PROXMOX_VE_ENDPOINT)" ]]; then
+  api_token=$(bws secret list --output json \
+    | jq -r --arg p "$project_id" '.[] | select(.projectId == $p and .key == "proxmox/api-token") | .value')
+  insecure=()
+  [[ "$(env_get PROXMOX_VE_INSECURE)" == true ]] && insecure=(-k)
+  nodes=$(curl -fsS --connect-timeout 5 ${insecure[@]+"${insecure[@]}"} \
+    -H "Authorization: PVEAPIToken=$api_token" \
+    "$(env_get PROXMOX_VE_ENDPOINT | sed 's#/*$##')/api2/json/nodes" 2>/dev/null \
+    | jq -r '.data[].node' 2>/dev/null || true)
+  unset api_token
+  if [[ -n "$nodes" && "$(wc -l <<<"$nodes" | tr -d ' ')" == 1 ]]; then
+    if [[ "$(env_get TF_VAR_node_name)" != "$nodes" ]]; then
+      env_set TF_VAR_node_name "$nodes"
+      step "Node name is $nodes (saved to .env as TF_VAR_node_name)"
+    fi
+  elif [[ -n "$nodes" ]]; then
+    echo "    More than one node ($(tr '\n' ' ' <<<"$nodes")). Set TF_VAR_node_name in .env."
+  fi
+fi
+
 # --- 5. Tailscale ----------------------------------------------------------
 ts() { # key prompt note
   if has "$1"; then
@@ -392,6 +413,6 @@ echo
 if ((${#missing[@]})); then
   echo "Still missing (tofu needs these): ${missing[*]}. Re-run this script to add them."
 else
-  echo "Bitwarden is ready. Next: source scripts/load-secrets.sh"
+  echo "Bitwarden is ready. Next: scripts/doctor.sh checks everything else."
 fi
 unset token BWS_ACCESS_TOKEN
