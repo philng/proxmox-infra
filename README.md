@@ -40,23 +40,23 @@ To remove it all: delete `.venv/` and `.ansible/`, and run `mise prune`.
 
 ## One-time setup
 
-1. **Read-only API token.** On the node:
+1. **By hand, in the Bitwarden web app:** turn on Secrets Manager and create
+   a machine account with an access token
+   ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup), about 5 minutes).
+   Bitwarden has no API for this part.
+2. **Everything else:**
    ```sh
-   pveum user add tofu@pve
-   pveum user token add tofu@pve automation --privsep 1
-   pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
+   PVE_SSH=root@pve scripts/bootstrap.sh
    ```
-   This token can only read. Swap it for the narrow `TofuGuests` role in
-   [docs/SAFETY.md](docs/SAFETY.md#api-token) once the import is done and
-   you want tofu to manage guests.
-2. **Bitwarden.** Follow [docs/BITWARDEN.md](docs/BITWARDEN.md): one project,
-   one machine account, and the API token from step 1 stored as
-   `proxmox/api-token`. `.env` holds only the Bitwarden access token.
+   It installs the tools ([Tools](#tools)) and the pre-commit hooks, then
+   asks for the Bitwarden token, creates the project and the state
+   passphrase, creates the read-only Proxmox API token on the node over SSH
+   and stores it, and asks for the Tailscale secrets. Leave out `PVE_SSH`
+   to paste the Proxmox token yourself. The token can only read; swap it for
+   the narrow `TofuGuests` role in [docs/SAFETY.md](docs/SAFETY.md#api-token)
+   once you want tofu to manage guests.
 3. `source scripts/load-secrets.sh`, then `cd tofu && tofu init`, and commit
    `tofu/.terraform.lock.hcl`.
-4. `scripts/bootstrap.sh` (see [Tools](#tools)) installs the pre-commit hooks.
-   They block commits that contain secrets (gitleaks, private keys, `.env`,
-   state).
 
 ## Getting in
 

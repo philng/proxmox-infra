@@ -13,36 +13,49 @@ read from, or written to, one Secrets Manager project.
 | `pve/root-password` | tofu | root@pam on the node (web UI, console) |
 | `haos/owner-password` | tofu | Home Assistant onboarding |
 
-## One-time setup (about 10 minutes)
+## One-time setup
+
+**By hand in the Bitwarden web app (about 5 minutes).** Bitwarden has no API
+for these:
 
 1. **Turn on Secrets Manager.** Secrets Manager lives in an organization. If
-   you don't have one, create a free organization in the Bitwarden web vault
+   you don't have one, create a free organization in the web vault
    (*New organization → Free*). Then open the organization's *Billing →
    Subscription* page and add **Secrets Manager (Free)**. The free plan
    allows 3 machine accounts and 3 projects, which is plenty here.
-2. **Create the project.** Use the product switcher to open Secrets Manager,
-   then *New → Project*, and name it `proxmox-infra`.
-3. **Create the machine account.** *Machine accounts → New*, name it
-   `proxmox-infra`. On its *Projects* tab, add `proxmox-infra` with
-   **Can read, write** (tofu creates and rotates secrets). On *Access tokens*,
-   create a token (no expiry, or a long one) and copy it. It's shown once.
-4. **Add the two secrets you own** to the project (*New → Secret*):
-   - `proxmox/api-token`: the Proxmox token as `tofu@pve!automation=<uuid>`
-     (README, step 1, shows how to create it).
-   - `tofu/state-passphrase`: a long random string (use Bitwarden's
-     generator, 40+ characters). **If you lose this, the state is unreadable.**
-5. **Fill in `.env`.** `cp .env.example .env`, then paste the access token as
-   `BWS_ACCESS_TOKEN`. Paste the organization ID (in the web vault URL,
-   `/organizations/<id>/...`) as `BW_ORGANIZATION_ID`. EU accounts uncomment
-   the two EU URLs.
-6. **Install the tools** (bws, jq, tofu, Ansible) with mise, contained to
-   this repo: `scripts/bootstrap.sh`. See
-   [Tools](../README.md#tools).
-7. **Load and check:**
-   ```sh
-   source scripts/load-secrets.sh
-   cd tofu && tofu init && tofu plan
-   ```
+2. **Create a machine account.** Use the product switcher to open Secrets
+   Manager, then *Machine accounts → New*, name it `proxmox-infra`. On
+   *Access tokens*, create a token (no expiry, or a long one) and copy it.
+   It's shown once.
+
+**Everything else is scripted:**
+
+```sh
+scripts/bootstrap.sh            # tools, then the Bitwarden step below
+# or on its own:
+scripts/setup-bitwarden.sh      # add --eu for bitwarden.eu accounts
+PVE_SSH=root@pve scripts/setup-bitwarden.sh   # also creates the Proxmox token
+```
+
+`setup-bitwarden.sh` asks for the access token and the Proxmox URL and saves
+them in `.env` (mode 600). It then creates the `proxmox-infra` project (a
+machine account gets access to projects it creates), saves the organization
+ID, generates `tofu/state-passphrase`, stores `proxmox/api-token`, and asks
+for the Tailscale secrets. With `PVE_SSH` set it creates the read-only
+Proxmox token on the node over SSH (README step 1). Without it, it asks you
+to paste the token. Enter skips any secret. Re-run the script to add skipped
+ones: it never overwrites an existing secret.
+
+**Back up `tofu/state-passphrase`** somewhere outside Bitwarden too: if you
+lose it, the state is unreadable.
+
+tofu needs `proxmox/api-token` and both `tailscale/oauth-*` secrets before
+any plan, `scripts/adopt-guests.sh` included. Check it all with:
+
+```sh
+source scripts/load-secrets.sh
+cd tofu && tofu init && tofu plan
+```
 
 ## Every session
 
