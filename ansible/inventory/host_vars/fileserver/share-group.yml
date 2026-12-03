@@ -1,0 +1,33 @@
+# Who may write to the shares: everyone in one Linux group. No force user:
+# each file keeps the account that made it (nas, philng, ...), and the group
+# lets the others change it too.
+#
+# What app-config.yml does with this, on every push (idempotent):
+# - Creates the group with this GID when it's missing (a rebuilt container),
+#   so files on the host disks (host ID 100000 + GID in an unprivileged
+#   container) are the group's again. An existing group with another GID is
+#   never changed: the push stops instead.
+# - Adds each member that has a Linux account to the group.
+# - Adds `create mask` / `directory mask` to every share in the repo copy of
+#   smb.conf (review with `git diff`), so new files are group-writable and new
+#   folders pass the group on.
+# - Makes the share folders group-writable: folders get g+rwxs (setgid, so
+#   new files inside belong to the group), files get g+rw. Only what's
+#   missing it is touched, and owners and groups are never changed. The
+#   preview counts what it would change.
+#
+# Remove this file (or set samba_share_group: {}) to manage none of this.
+samba_share_group:
+  name: nas_shares
+  gid: 10000
+  members:
+    - nas
+    - philng
+
+# smb.conf options set in every share.
+samba_share_modes:
+  create mask: "0664"
+  directory mask: "2775"
+
+# Shares to leave alone (by name, as in smb.conf's [section] headers).
+samba_share_group_skip: []

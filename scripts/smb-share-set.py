@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-"""Make every share in an smb.conf read and write files as one Linux account.
+"""Set the same options in every share of an smb.conf.
 
-  smb-share-owner.py <smb.conf> <user> <group> [share-to-skip ...]
+  smb-share-set.py <smb.conf> [--skip SHARE]... "key = value"...
 
-Adds or corrects `force user` and `force group` in each share section
-([global] and any share named on the command line are left alone). Whoever logs
-in to Samba, files are then read and written as that account, so the files
-on disk keep their owner and nothing is re-owned. Prints "changed" when it
-rewrote the file. Safe to re-run: a file that is already right is untouched.
-Used by ansible/tasks/smb-normalize.yml on the repo copy of smb.conf.
+Adds or corrects each option in every share section ([global] and shares
+given with --skip are left alone). Prints "changed" when it rewrote the
+file. Safe to re-run: a file that is already right is untouched. Used by
+ansible/tasks/smb-normalize.yml on the repo copy of smb.conf.
 """
 import re
 import sys
 
 HEADER = re.compile(r"^\s*\[([^\]]+)\]")
-OPTION = re.compile(r"^(\s*)(force user|force group)\s*=", re.IGNORECASE)
 ANY_OPTION = re.compile(r"^(\s*)[A-Za-z][A-Za-z0-9 :_-]*=")
 
 
@@ -26,9 +23,12 @@ def fix_section(lines, wanted):
         if m:
             indent = m.group(1) or "\t"
             break
+    option = re.compile(
+        r"^(\s*)(" + "|".join(re.escape(k) for k in wanted) + r")\s*=", re.IGNORECASE
+    )
     out, seen = [], set()
     for line in lines:
-        m = OPTION.match(line)
+        m = option.match(line)
         if m:
             key = m.group(2).lower()
             if key in seen:
@@ -47,11 +47,22 @@ def fix_section(lines, wanted):
 
 
 def main():
-    if len(sys.argv) < 4:
+    args = sys.argv[1:]
+    if not args:
         sys.exit(__doc__)
-    path, user, group, skip = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
-    wanted = {"force user": user, "force group": group}
-    skip = {s.lower() for s in skip} | {"global"}
+    path, args = args[0], args[1:]
+    skip, wanted = {"global"}, {}
+    while args:
+        arg = args.pop(0)
+        if arg == "--skip" and args:
+            skip.add(args.pop(0).strip().lower())
+        elif "=" in arg:
+            key, value = arg.split("=", 1)
+            wanted[" ".join(key.split()).lower()] = value.strip()
+        else:
+            sys.exit(f"not an option: {arg!r}\n{__doc__}")
+    if not wanted:
+        sys.exit(__doc__)
 
     with open(path, encoding="utf-8") as f:
         text = f.read()
