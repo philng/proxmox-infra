@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Switch the tofu API token between read-only and the narrow TofuGuests role.
 #
-#   PVE_SSH=root@pve scripts/token-role.sh guests     # let tofu manage guests
-#   PVE_SSH=root@pve scripts/token-role.sh readonly   # back to PVEAuditor
-#   PVE_SSH=root@pve scripts/token-role.sh status     # show the current role
+#   scripts/token-role.sh guests     # let tofu manage guests
+#   scripts/token-role.sh readonly   # back to PVEAuditor
+#   scripts/token-role.sh status     # show the current role
 #
-# Runs pveum on the node over SSH. Safe to re-run. The token value doesn't
+# Runs pveum on the node over SSH (PVE_SSH, from .env unless set). Safe to re-run. The token value doesn't
 # change, so nothing in Bitwarden needs updating. TofuGuests has no storage
 # admin, node settings or permission rights (docs/SAFETY.md#api-token).
 set -euo pipefail
@@ -15,7 +15,15 @@ case $mode in
   guests | readonly | status) ;;
   *) echo "usage: $0 guests|readonly|status" >&2; exit 2 ;;
 esac
-pve_ssh=${PVE_SSH:-root@pve}
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+# PVE_SSH from the environment, else from .env (scripts/setup-bitwarden.sh).
+if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
+  PVE_SSH=$(sed -n 's/^PVE_SSH="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$repo/.env")
+fi
+[[ -n "${PVE_SSH:-}" && "$PVE_SSH" != *tail0000* ]] \
+  || { echo "Set PVE_SSH (e.g. root@192.168.1.10) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
+export PVE_SSH
+pve_ssh=$PVE_SSH
 token='tofu@pve!automation'
 
 # Keep this list in step with docs/SAFETY.md.

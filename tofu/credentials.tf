@@ -124,7 +124,7 @@ resource "local_file" "ansible_bitwarden_ids" {
           pve-root = { password = bitwarden-secrets_secret.pve_root_password.id }
           # Made by tofu (tailscale.tf), or by you if tailscale_manage_keys_and_dns = false.
           tailscale = {
-            auth_key = (var.tailscale_manage_keys_and_dns
+            auth_key = (local.tailscale_manage
               ? bitwarden-secrets_secret.tailscale_auth_key[0].id
             : lookup(local.bw_secret_ids, "tailscale/auth-key", null))
           }

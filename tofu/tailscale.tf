@@ -43,17 +43,30 @@ variable "homelab_ports" {
   ]
 }
 
+# Everything Tailscale waits until the OAuth client is in Bitwarden, so the
+# first run (importing guests over the LAN) works before Tailscale exists.
+locals {
+  tailscale_ready = alltrue([
+    for k in ["tailscale/oauth-client-id", "tailscale/oauth-client-secret"] : contains(keys(local.bw_secret_ids), k)
+  ])
+  tailscale_manage = local.tailscale_ready && var.tailscale_manage_keys_and_dns
+}
+
 data "bitwarden-secrets_secret" "tailscale_oauth_client_id" {
-  id = local.bw_secret_ids["tailscale/oauth-client-id"]
+  count = local.tailscale_ready ? 1 : 0
+  id    = local.bw_secret_ids["tailscale/oauth-client-id"]
 }
 
 data "bitwarden-secrets_secret" "tailscale_oauth_client_secret" {
-  id = local.bw_secret_ids["tailscale/oauth-client-secret"]
+  count = local.tailscale_ready ? 1 : 0
+  id    = local.bw_secret_ids["tailscale/oauth-client-secret"]
 }
 
+# Placeholder credentials while not ready: no Tailscale resource exists then,
+# so the provider never calls the API.
 provider "tailscale" {
-  oauth_client_id     = data.bitwarden-secrets_secret.tailscale_oauth_client_id.value
-  oauth_client_secret = data.bitwarden-secrets_secret.tailscale_oauth_client_secret.value
+  oauth_client_id     = local.tailscale_ready ? data.bitwarden-secrets_secret.tailscale_oauth_client_id[0].value : "not-configured"
+  oauth_client_secret = local.tailscale_ready ? data.bitwarden-secrets_secret.tailscale_oauth_client_secret[0].value : "not-configured"
   scopes              = concat(["policy_file"], var.tailscale_manage_keys_and_dns ? ["auth_keys", "dns"] : [])
   tailnet             = "-" # the tailnet the OAuth client belongs to
 }
@@ -114,6 +127,7 @@ locals {
 }
 
 resource "tailscale_acl" "policy" {
+  count                      = local.tailscale_ready ? 1 : 0
   acl                        = jsonencode(local.tailnet_policy)
   overwrite_existing_content = true
   reset_acl_on_destroy       = false
@@ -122,7 +136,7 @@ resource "tailscale_acl" "policy" {
 # --- MagicDNS and the auth key (tailscale_manage_keys_and_dns) --------------
 
 resource "tailscale_dns_preferences" "this" {
-  count     = var.tailscale_manage_keys_and_dns ? 1 : 0
+  count     = local.tailscale_manage ? 1 : 0
   magic_dns = true
 }
 
@@ -130,7 +144,7 @@ resource "tailscale_dns_preferences" "this" {
 # machines don't expire; only this key does, and the next apply after it
 # expires makes a new one and updates Bitwarden.
 resource "tailscale_tailnet_key" "homelab" {
-  count               = var.tailscale_manage_keys_and_dns ? 1 : 0
+  count               = local.tailscale_manage ? 1 : 0
   description         = "proxmox-infra homelab"
   reusable            = true
   ephemeral           = false
@@ -144,9 +158,15 @@ resource "tailscale_tailnet_key" "homelab" {
 }
 
 resource "bitwarden-secrets_secret" "tailscale_auth_key" {
-  count      = var.tailscale_manage_keys_and_dns ? 1 : 0
+  count      = local.tailscale_manage ? 1 : 0
   key        = "tailscale/auth-key"
   value      = tailscale_tailnet_key.homelab[0].key
   project_id = local.bw_project_id
   note       = "Joins homelab machines to the tailnet (tag:homelab). ${local.managed_note}"
+}
+
+# The policy used to be a single resource; keep existing state.
+moved {
+  from = tailscale_acl.policy
+  to   = tailscale_acl.policy[0]
 }

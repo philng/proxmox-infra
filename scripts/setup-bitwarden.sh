@@ -4,29 +4,37 @@
 #
 #   scripts/setup-bitwarden.sh          # US cloud (bitwarden.com)
 #   scripts/setup-bitwarden.sh --eu     # EU cloud (bitwarden.eu)
+#   scripts/setup-bitwarden.sh --node pve.tail1234.ts.net
+#                                       # switch the node address in .env,
+#                                       # e.g. from LAN IP to Tailscale
 #
 # Only these steps need the Bitwarden web app, once (docs/BITWARDEN.md):
 #   1. an organization with Secrets Manager turned on (the free plan is fine)
 #   2. a machine account with an access token
 # This script does everything else:
-#   - asks for the access token and the Proxmox URL, saves them to .env (600)
+#   - asks for the access token and saves it to .env (mode 600)
 #   - creates the "proxmox-infra" project (the machine account gets access
 #     to projects it creates) and saves the organization ID to .env
 #   - generates tofu/state-passphrase
-#   - stores proxmox/api-token: creates the read-only Proxmox token over SSH
-#     if PVE_SSH is set (e.g. PVE_SSH=root@pve), otherwise asks you to paste it
+#   - asks for the node's address (LAN IP until it's on Tailscale) and saves
+#     it to .env as the API URL, PVE_SSH and tofu's SSH address
+#   - stores proxmox/api-token: creates the read-only Proxmox token on the
+#     node over SSH (PVE_SSH), or asks you to paste it if SSH doesn't work
 #   - asks for the Tailscale OAuth client (Enter skips; re-run to add it later)
 #   - fills in your tailnet name from the Tailscale app on this computer
 #     (ansible/inventory/group_vars/all/tailscale.yml and the Proxmox URL)
 set -euo pipefail
 
 eu=0
-for arg in "$@"; do
-  case $arg in
+node=""
+while (($#)); do
+  case $1 in
     --eu) eu=1 ;;
-    -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
-    *) echo "unknown option: $arg" >&2; exit 2 ;;
+    --node) node=${2:?--node needs an address}; shift ;;
+    -h | --help) sed -n '2,/^set -e/{/^#/p;}' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -118,15 +126,74 @@ if [[ -n "$suffix" ]] && grep -q '^tailscale_tailnet: tail0000.ts.net' "$ts_vars
   step "Tailnet is $suffix (saved to group_vars/all/tailscale.yml; commit it)"
 fi
 
+# Proxmox answers /api2/json/version with 401 when reachable and not logged in.
+api_status() { # $1 = host, $2 = extra curl flag (-k or empty)
+  # shellcheck disable=SC2086
+  curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 $2 "https://$1:8006/api2/json/version" || true
+}
+node_ok() { # checks a host and records whether its certificate is trusted
+  local code
+  [[ "$1" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "    '$1' isn't an IP address or host name." >&2; return 1; }
+  code=$(api_status "$1" "")
+  if [[ "$code" =~ ^(200|401)$ ]]; then
+    env_set PROXMOX_VE_INSECURE "false"
+    return 0
+  fi
+  code=$(api_status "$1" -k)
+  if [[ "$code" =~ ^(200|401)$ ]]; then
+    env_set PROXMOX_VE_INSECURE "true"
+    echo "    $1 answers with a self-signed certificate; set PROXMOX_VE_INSECURE=true."
+    return 0
+  fi
+  echo "    Can't reach the Proxmox API at https://$1:8006/ (is the IP right, and are you on that network?)." >&2
+  return 1
+}
+endpoint_host() { sed -E 's#^https?://([^:/]+).*#\1#' <<<"$1"; }
+
+save_node() {
+  env_set PROXMOX_VE_ENDPOINT "https://$1:8006/"
+  env_set PVE_SSH "root@$1"
+  env_set TF_VAR_proxmox_ssh_address "$1"
+  echo "    Saved $1 to .env (API URL, PVE_SSH, tofu SSH address)"
+  # Ansible's LAN fallback address, in the (git-ignored) inventory.
+  local inv="$repo/ansible/inventory/hosts.yml"
+  if [[ "$1" =~ ^[0-9.]+$ ]]; then
+    [[ -f "$inv" ]] || cp "$repo/ansible/inventory/hosts.yml.example" "$inv"
+    sed -i.bak -E "s/^(    pve_lan: ).*/\1$1/" "$inv" && rm -f "$inv.bak"
+    echo "    Saved $1 as pve_lan in ansible/inventory/hosts.yml"
+  fi
+}
+if [[ -n "$node" ]]; then
+  step "Node address"
+  node_ok "$node" || die "not saving $node"
+  save_node "$node"
+fi
+
 endpoint=$(env_get PROXMOX_VE_ENDPOINT)
+if [[ -n "$endpoint" && "$endpoint" != *tail0000* ]] && ! node_ok "$(endpoint_host "$endpoint")"; then
+  echo "    The address in .env doesn't work; asking again."
+  endpoint=""
+fi
 if [[ -z "$endpoint" || "$endpoint" == *tail0000* ]]; then
-  step "Proxmox address"
+  step "Proxmox node address"
+  # Offer the MagicDNS name only if the node is already on the tailnet.
   default=""
-  [[ -n "$suffix" ]] && default="https://pve.$suffix:8006/"
-  read -r -p "Proxmox API URL [${default:-e.g. https://pve.<tailnet>.ts.net:8006/}]: " endpoint </dev/tty
-  endpoint=${endpoint:-$default}
-  [[ "$endpoint" == https://* ]] || die "expected an https:// URL"
-  env_set PROXMOX_VE_ENDPOINT "$endpoint"
+  if [[ -n "$suffix" ]] && "$ts_cli" status --json 2>/dev/null \
+    | jq -e --arg n "pve.$suffix." '[.Peer[]? | select(.DNSName == $n)] | length > 0' >/dev/null; then
+    default="pve.$suffix"
+  fi
+  while :; do
+    read -r -p "Node address: LAN IP, or its Tailscale name once joined [${default:-e.g. 192.168.1.10}]: " host </dev/tty
+    host=${host:-$default}
+    host=$(endpoint_host "$host") # accept a pasted URL too
+    node_ok "$host" && break
+  done
+  save_node "$host"
+fi
+# A PVE_SSH given on the command line wins; otherwise use the one in .env.
+if [[ -z "${PVE_SSH:-}" || -n "$node" ]]; then
+  PVE_SSH=$(env_get PVE_SSH)
+  [[ "$PVE_SSH" == *tail0000* ]] && PVE_SSH=""
 fi
 
 # --- 2. Project and organization ID ----------------------------------------
@@ -170,7 +237,7 @@ else
   if [[ -n "${PVE_SSH:-}" ]]; then
     echo "    Creating tofu@pve!automation on $PVE_SSH"
     # Idempotent user/ACL; the token itself can only be created once.
-    pve_token=$(ssh -o BatchMode=yes "$PVE_SSH" bash -s <<'REMOTE'
+    pve_token=$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$PVE_SSH" bash -s <<'REMOTE'
 set -e
 pveum user list --output-format json | grep -q '"userid":"tofu@pve"' \
   || pveum user add tofu@pve --comment "OpenTofu (proxmox-infra)" >/dev/null
@@ -182,7 +249,10 @@ value=$(pveum user token add tofu@pve automation --privsep 1 --output-format jso
 pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor
 echo "tofu@pve!automation=$value"
 REMOTE
-    )
+    ) || {
+      echo "    SSH to $PVE_SSH failed (is your key on the node?). Paste the token instead."
+      pve_token=""
+    }
     if [[ "$pve_token" == EXISTS ]]; then
       echo "    The token already exists on the node, and Proxmox only shows its value once."
       echo "    Paste it below, or delete it on the node (pveum user token remove tofu@pve automation) and re-run."
