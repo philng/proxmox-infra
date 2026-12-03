@@ -66,6 +66,22 @@ The first pull adds `hosts allow = <home LAN> 127.0.0.1` to the repo's
 also stops anything outside the LAN from connecting. The tailnet policy
 blocks SMB and NFS too (docs/NETWORK.md).
 
+## No printer sharing
+
+Debian's default `smb.conf` shares every printer (`[printers]`, `[print$]`)
+and runs Samba's print spooler. The fileserver has no printers, so the pull
+removes both sections and puts these in `[global]`:
+
+```
+load printers = no
+printing = bsd
+printcap name = /dev/null
+disable spoolss = yes
+```
+
+`app-config.yml` refuses to push an `smb.conf` that still shares printers.
+The settings live in `ansible/inventory/host_vars/fileserver/printing.yml`.
+
 ## Everyday changes
 
 **A share or a Samba setting:** edit `ansible/files/apps/fileserver/smb.conf`.
