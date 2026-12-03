@@ -47,7 +47,7 @@ admin console that isn't here will be removed.
   end to prove you can still log in.
 
 To turn it on:
-1. Check `home_lan_cidr`, `home_lan_gateway`, the VMIDs, the Lutron IP and
+1. Check `home_lan_cidrs` (lan.yml), `home_lan_gateway`, the VMIDs, the Lutron IP and
    each guest's ports in `firewall.yml`.
 2. Make sure each guest's NIC has `firewall = true` (HAOS does already;
    imported guests get it from `guests.tf.example`), then apply tofu.
@@ -77,7 +77,7 @@ never locks you out of the web UI.
 | Item | Value assumed here |
 |---|---|
 | Homelab VLAN ID | **30** (`guest_vlan_ids`) |
-| Home LAN | `192.168.1.0/24` (`home_lan_cidr`), untagged, with the Proxmox node on it |
+| Home networks | `home_lan_cidrs` in `ansible/inventory/group_vars/all/lan.yml` (e.g. `192.168.1.0/24` with the node, `192.168.2.0/24` with your computers); `setup-bitwarden.sh` adds missing ones |
 | Switch port to the node | Trunk: native = home LAN, tagged = 30 |
 | Homelab → internet | Allow |
 | Homelab → home LAN | **Block**, except the rules below |

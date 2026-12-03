@@ -56,8 +56,9 @@ To bring Cockpit back:
 
 Shares are only for the home LAN. `app-config.yml` refuses to push:
 - an `smb.conf` without `hosts allow`, or one that allows anything outside
-  `fileserver_allowed_clients` (`ansible/inventory/host_vars/fileserver/network.yml`,
-  the home LAN by default)
+  `fileserver_allowed_clients` (`ansible/inventory/host_vars/fileserver/network.yml`:
+  your home networks from `group_vars/all/lan.yml`, plus the IPv6 prefixes on
+  the fileserver's LAN interface)
 - an `exports` line that exports to anyone else, including a wildcard or a
   share with no client at all (which means everyone)
 

@@ -29,9 +29,9 @@
           [RULES]
           IN ACCEPT -i tailscale0 # all Tailscale traffic; the tailnet policy decides
           IN ACCEPT -p udp -dport 41641 # Tailscale direct connections
-          IN ACCEPT -source {{ home_lan_cidr }} -p tcp -dport 22 # SSH fallback
-          IN ACCEPT -source {{ home_lan_cidr }} -p tcp -dport 8006 # web UI
-          IN ACCEPT -source {{ home_lan_cidr }} -p tcp -dport 3128 # SPICE proxy
+          IN ACCEPT -source {{ home_lan_cidrs | join(',') }} -p tcp -dport 22 # SSH fallback
+          IN ACCEPT -source {{ home_lan_cidrs | join(',') }} -p tcp -dport 8006 # web UI
+          IN ACCEPT -source {{ home_lan_cidrs | join(',') }} -p tcp -dport 3128 # SPICE proxy
 
     - name: Guest rules
       ansible.builtin.copy: # noqa: risky-file-permissions
@@ -46,14 +46,14 @@
 
           [RULES]
           {% for p in item.value.in | default([]) %}
-          IN ACCEPT -source {{ home_lan_cidr }} -p {{ p.split('/')[0] }} -dport {{ p.split('/')[1] }}
+          IN ACCEPT -source {{ home_lan_cidrs | join(',') }} -p {{ p.split('/')[0] }} -dport {{ p.split('/')[1] }}
           {% endfor %}
           IN ACCEPT -p udp -dport 41641 # Tailscale direct connections
           OUT ACCEPT -dest {{ home_lan_gateway }} # router / DNS / internet
           {% for h in item.value.out | default([]) %}
           OUT ACCEPT -dest {{ h }}
           {% endfor %}
-          OUT DROP -dest {{ home_lan_cidr }} # nothing else on the home LAN
+          OUT DROP -dest {{ home_lan_cidrs | join(',') }} # nothing else on the home networks
       loop: "{{ guest_firewall | dict2items }}"
       loop_control:
         label: "{{ item.key }}"

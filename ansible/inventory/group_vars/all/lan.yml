@@ -1,0 +1,10 @@
+# Your home networks: the only networks allowed to use the file shares, the
+# Proxmox web UI over the LAN, and the guests' LAN ports. Include the network
+# the server is on AND the ones your computers are on (e.g. separate UniFi
+# networks). Never put Tailscale ranges here.
+#
+# scripts/setup-bitwarden.sh adds the node's network and this computer's
+# network here when they're missing (it asks first). Commit the change.
+home_lan_cidrs:
+  - 192.168.1.0/24
+  - 192.168.2.0/24

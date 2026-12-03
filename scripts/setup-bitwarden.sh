@@ -432,16 +432,69 @@ if has proxmox/api-token && [[ -n "$(env_get PROXMOX_VE_ENDPOINT)" ]]; then
     -H "Authorization: PVEAPIToken=$api_token" \
     "$(env_get PROXMOX_VE_ENDPOINT | sed 's#/*$##')/api2/json/nodes" 2>/dev/null \
     | jq -r '.data[].node' 2>/dev/null || true)
-  unset api_token
   if [[ -n "$nodes" && "$(wc -l <<<"$nodes" | tr -d ' ')" == 1 ]]; then
     if [[ "$(env_get TF_VAR_node_name)" != "$nodes" ]]; then
       env_set TF_VAR_node_name "$nodes"
       step "Node name is $nodes (saved to .env as TF_VAR_node_name)"
     fi
+    # The node's own network (vmbr0), for home_lan_cidrs below.
+    node_cidr=$(curl -fsS --connect-timeout 5 ${insecure[@]+"${insecure[@]}"} \
+      -H "Authorization: PVEAPIToken=$api_token" \
+      "$(env_get PROXMOX_VE_ENDPOINT | sed 's#/*$##')/api2/json/nodes/$nodes/network" 2>/dev/null \
+      | jq -r '[.data[] | select(.iface == "vmbr0") | .cidr // empty][0] // empty' 2>/dev/null || true)
   elif [[ -n "$nodes" ]]; then
     echo "    More than one node ($(tr '\n' ' ' <<<"$nodes")). Set TF_VAR_node_name in .env."
   fi
+  unset api_token
 fi
+
+# --- Home networks (group_vars/all/lan.yml) ---------------------------------
+# File sharing and the firewall only let in home_lan_cidrs. Add the node's
+# network and this computer's network when they're missing (asks first).
+# Never adds Tailscale ranges. Safe to re-run.
+my_cidr=""
+if [[ "$(uname -s)" == Darwin ]]; then
+  my_if=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}' || true)
+  if [[ -n "$my_if" ]]; then
+    my_ip=$(ipconfig getifaddr "$my_if" 2>/dev/null || true)
+    my_mask=$(ipconfig getoption "$my_if" subnet_mask 2>/dev/null || true)
+    [[ -n "$my_ip" && -n "$my_mask" ]] && my_cidr="$my_ip/$my_mask"
+  fi
+else
+  my_cidr=$(ip -o -4 addr show scope global 2>/dev/null \
+    | awk -v dev="$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')" '$2 == dev {print $4; exit}' || true)
+fi
+lan_file="$repo/ansible/inventory/group_vars/all/lan.yml"
+lan_new=$(python3 -I - "$lan_file" "${node_cidr:-}" "$my_cidr" <<'PY'
+import ipaddress, re, sys
+path, found = sys.argv[1], [a for a in sys.argv[2:] if a]
+have = re.findall(r"^\s+-\s+([0-9a-fA-F.:/]+)\s*$", open(path).read(), re.M)
+nets = {ipaddress.ip_network(h, strict=False) for h in have}
+tailscale = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
+for a in found:
+    try:
+        n = ipaddress.ip_interface(a).network
+    except ValueError:
+        continue
+    if n.version == 4 and not n.is_private:
+        continue
+    if any(n.version == t.version and n.subnet_of(t) for t in tailscale):
+        continue
+    if not any(n.version == h.version and n.subnet_of(h) for h in nets):
+        print(n)
+        nets.add(n)
+PY
+)
+if [[ -n "$lan_new" ]]; then
+  step "Home networks"
+  echo "    Not in group_vars/all/lan.yml yet: $(tr '\n' ' ' <<<"$lan_new")"
+  read -r -p "    Add them to home_lan_cidrs (file shares, firewall)? [Y/n] " ans </dev/tty
+  if [[ ! "$ans" =~ ^[Nn] ]]; then
+    while IFS= read -r n; do printf '  - %s\n' "$n" >>"$lan_file"; done <<<"$lan_new"
+    echo "    Saved. Commit ansible/inventory/group_vars/all/lan.yml."
+  fi
+fi
+unset node_cidr my_cidr my_if my_ip my_mask lan_new
 
 # --- 5. Tailscale ----------------------------------------------------------
 ts() { # key prompt note
