@@ -19,9 +19,6 @@
     # Bitwarden password (samba/<name>/password).
     samba_set_passwords: false
     # -e '{"samba_reset_users": ["philng"]}' resets just those users.
-    # -e disable_cockpit=true switches off Cockpit's web UI (port 9090).
-    # Only do this once the shares work from the repo's smb.conf.
-    disable_cockpit: false
   handlers:
     - name: Reload smbd
       ansible.builtin.service:
@@ -287,16 +284,33 @@
         extra: "{{ samba_existing | reject('in', samba_wanted) | reject('in', samba_absent) | list }}"
       when: extra | length > 0
 
-    # --- Cockpit (opt-in) -------------------------------------------------------
+    # --- Cockpit (host_vars/fileserver/cockpit.yml) ---------------------------
 
-    - name: Switch off Cockpit's web UI
+    - name: Is Cockpit installed?
+      ansible.builtin.stat:
+        path: /usr/lib/systemd/system/cockpit.socket
+      register: cockpit_unit
+
+    - name: Cockpit's web UI off
       ansible.builtin.systemd_service:
         name: "{{ item }}"
         state: stopped
         enabled: false
         masked: true
       loop: [cockpit.socket, cockpit.service]
-      when: disable_cockpit | bool
+      when:
+        - cockpit_unit.stat.exists
+        - not (fileserver_cockpit | default(true) | bool)
+
+    - name: Cockpit's web UI on
+      ansible.builtin.systemd_service:
+        name: cockpit.socket
+        state: started
+        enabled: true
+        masked: false
+      when:
+        - cockpit_unit.stat.exists
+        - fileserver_cockpit | default(true) | bool
 
 - name: AdGuard Home config
   hosts: adguard

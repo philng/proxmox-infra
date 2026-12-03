@@ -1,0 +1,7 @@
+# Cockpit's web UI on the fileserver (port 9090). Off: the shares, Samba
+# users and file ownership all come from this repo now (app-config.yml,
+# users.yml). Cockpit's File Sharing page edits Samba's registry, which the
+# repo's smb.conf doesn't read, so changes made there would silently do
+# nothing. app-config.yml keeps it stopped and masked on every push; set
+# true to switch it back on.
+fileserver_cockpit: false
