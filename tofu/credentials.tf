@@ -139,14 +139,17 @@ locals {
 
   samba_vars = fileexists(local.samba_vars_file) ? try(yamldecode(file(local.samba_vars_file)), null) : null
 
-  # Users moved to samba_users_absent keep their Bitwarden password: the
-  # apply never deletes a secret (scripts/check-plan.sh), and removing a
-  # Samba login shouldn't need a hand step. Drop a name from both lists to
-  # forget it (the guard then asks you to delete the secret yourself).
-  samba_users = setunion(
-    try(toset(coalescelist(local.samba_vars.samba_users, [])), toset([])),
-    try(toset(coalescelist(local.samba_vars.samba_users_absent, [])), toset([])),
-  )
+  samba_users = try(toset(coalescelist(local.samba_vars.samba_users, [])), toset([]))
+
+  # Users moved to samba_users_absent lose their Bitwarden password on the
+  # next apply. scripts/check-plan.sh allows deleting exactly these secrets
+  # (it reads the output below) and still refuses any other delete.
+  samba_users_retired = try(toset(coalescelist(local.samba_vars.samba_users_absent, [])), toset([]))
+}
+
+output "samba_users_retired" {
+  description = "Samba users whose Bitwarden password the apply may delete (samba_users_absent)"
+  value       = sort(tolist(setsubtract(local.samba_users_retired, local.samba_users)))
 }
 
 resource "random_password" "samba" {

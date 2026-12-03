@@ -123,7 +123,9 @@ What the push does:
 - **Remove a user:** move the name from `samba_users` to
   `samba_users_absent` in `samba.yml`. The push runs `smbpasswd -x` for it
   (the preview says "Would remove"). Only the Samba login goes; the Linux
-  account and its files stay. It refuses while `smb.conf` still names the
+  account and its files stay. The next `scripts/apply.sh` deletes its Bitwarden
+  password (`samba/<name>/password`); that's the only secret delete the
+  plan guard allows. It refuses while `smb.conf` still names the
   user in `valid users`, `force user`, `write list` and similar.
 - **Rotate a password:** set `credential_rotation = { "samba-<name>" = 1 }`
   in your tfvars, run `scripts/apply.sh`, then push with

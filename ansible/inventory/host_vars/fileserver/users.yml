@@ -10,3 +10,7 @@
 # On a rebuilt container admin_user is simply created with ID 1000.
 admin_user_uid: 1000
 admin_user_takes_over: nas
+
+# The takeover is done and checked: remove the old philng home folder that
+# was kept aside (/home/philng.uid1001) on the next users.yml run.
+admin_user_takeover_cleanup: true
