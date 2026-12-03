@@ -167,6 +167,20 @@ VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit adguard --diff
 - If AdGuard lives somewhere other than `/opt/AdGuardHome`, add
   `-e adguard_dir=/path`.
 
+## On a freshly built container
+
+After a rebuild (README "Rebuilding from scratch"), `playbooks/lxc-guests.yml`
+installs Samba and AdGuard Home, and the same `app-config.yml` push sets them
+up from the repo:
+- **Samba:** Samba's user list starts empty, which the push normally refuses.
+  `lxc-guests.yml` leaves a note (`/var/lib/proxmox-infra/samba-new`) when it
+  installed Samba itself, so the push adds every user in `samba.yml` with its
+  Bitwarden password, then removes the note.
+- **AdGuard:** there's no live `AdGuardHome.yaml` yet, so the repo's file
+  becomes the first one, with the login from Bitwarden (run
+  `scripts/apply.sh` first). The service waits for that file, so AdGuard's
+  setup wizard never runs. TLS starts without a certificate.
+
 ## Rolling back
 
 Check out the old version from git and push again:

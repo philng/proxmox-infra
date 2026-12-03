@@ -1,0 +1,22 @@
+# OS template for the containers (fileserver, adguard). Single source of
+# truth: tofu/guests.tf reads this file too, so a container built on a fresh
+# node always uses the template that playbooks/lxc-template.yml put there.
+#
+# Only used when a container is CREATED. The existing containers ignore it
+# (operating_system is in their ignore_changes), and Debian inside them is
+# upgraded with apt, not by changing this.
+#
+# Proxmox drops old template builds from its index, so this names the series
+# (lxc_template_os). lxc-template.yml downloads the newest build of it once
+# and links it to lxc_template_name, the stable name tofu uses.
+lxc_template_os: debian-13-standard
+lxc_template_name: debian-13-standard_proxmox-infra_amd64.tar.zst
+
+# Proxmox storage the template goes in. It must be a directory storage (the
+# default `local` is /var/lib/vz), never one of the data pools.
+lxc_template_storage: local
+lxc_template_dir: /var/lib/vz/template/cache
+
+# Storage for a NEW container's root disk (Datacenter -> Storage). Existing
+# containers keep theirs: disks are in ignore_changes.
+lxc_rootfs_storage: local-lvm

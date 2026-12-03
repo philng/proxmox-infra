@@ -20,12 +20,20 @@ resource "proxmox_virtual_environment_container" "example" {
 
   # The generated operating_system block has no template_file_id (Proxmox
   # doesn't remember which template a container came from), but the provider
-  # requires one. Put in any well-formed placeholder. ignore_changes below
-  # keeps it from ever being compared, so it can't trigger a replace.
+  # requires one. Use the repo's template, so a fresh node can build the
+  # container (ansible/playbooks/lxc-template.yml puts it there).
+  # ignore_changes below keeps it from ever being compared, so it can't
+  # trigger a replace of the existing container.
   #   operating_system {
-  #     template_file_id = "local:vztmpl/imported-placeholder.tar.zst"
+  #     template_file_id = local.lxc_template_file_id   # tofu/guests.tf
   #     type             = "debian" # keep whatever was generated
   #   }
+  #
+  # Bind mounts (mount_point with a host path as volume) can only be created
+  # by root@pam, so a container the API token builds can't have them. Move
+  # them into ansible/inventory/host_vars/<guest>/lxc.yml (lxc_bind_mounts)
+  # and drop the mount_point blocks: ignore_changes keeps the live ones.
+  # The same goes for feature flags other than nesting (keyctl, fuse, ...).
   #
   # Never add an initialization.user_account block to an imported container:
   # changing it forces a replace. Root passwords and keys are handled by
