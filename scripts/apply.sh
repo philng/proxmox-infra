@@ -56,7 +56,15 @@ fi
 ((imports > 0)) && echo "  $imports import(s)"
 read -r -p "Apply exactly this plan? [y/N] " ok
 if [[ "$ok" =~ ^[Yy]$ ]]; then
-  tofu apply safe.tfplan
+  # One resource at a time: Bitwarden answers "429 Too Many Requests" when
+  # several secrets are created at once. Override with TOFU_APPLY_PARALLELISM.
+  if ! tofu apply -parallelism="${TOFU_APPLY_PARALLELISM:-1}" safe.tfplan; then
+    rm -f safe.tfplan
+    echo >&2
+    echo "The apply stopped partway. What was created is saved in the state," >&2
+    echo "so running scripts/apply.sh again picks up where it left off." >&2
+    exit 1
+  fi
   rm -f safe.tfplan
   ids="$repo/ansible/inventory/group_vars/all/bitwarden_ids.yml"
   if [[ -f "$ids" ]]; then

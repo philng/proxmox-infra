@@ -3,7 +3,7 @@
 # AdGuard dashboard. OpenTofu reads this file too (tofu/credentials.tf).
 #
 #   ansible-playbook playbooks/users.yml            # make/update the login
-#   ansible-playbook playbooks/users.yml -l fedora  # one machine
+#   ansible-playbook playbooks/users.yml -l adguard # one machine
 #
 # Not covered: Home Assistant OS (its own accounts, made during onboarding)
 # and anything not in inventory/hosts.yml (e.g. hermesagent).
