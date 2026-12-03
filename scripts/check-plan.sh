@@ -26,8 +26,8 @@ command -v jq >/dev/null || { echo "jq is required" >&2; exit 2; }
 
 plan=safe.tfplan
 rm -f "$plan"
-tofu plan -input=false -out="$plan.tmp" "$@"
-json=$(tofu show -json "$plan.tmp")
+tofu plan -input=false -out="$plan" "$@"
+json=$(tofu show -json "$plan")
 
 fail=0
 report() { # $1 = heading, $2 = jq filter producing lines
@@ -65,10 +65,11 @@ report "plan changes disks or mount points of an existing guest" '
   | "\($r.address): \(.)"'
 
 if (( fail )); then
-  rm -f "$plan.tmp"
+  rm -f "$plan"
   echo "Plan refused. Nothing was applied." >&2
   exit 1
 fi
 
-mv "$plan.tmp" "$plan"
-echo "Plan passed the safety checks. Apply it with: cd tofu && tofu apply $plan"
+echo "Plan passed the safety checks."
+# adopt-guests.sh and apply.sh check further and ask before applying.
+[[ -n "${CHECK_PLAN_CALLER:-}" ]] || echo "Apply exactly this plan with: cd tofu && tofu apply $plan"

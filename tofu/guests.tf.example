@@ -49,6 +49,11 @@ resource "proxmox_virtual_environment_container" "example" {
       operating_system,   # template_file_id is a placeholder (see above)
       cpu[0].units,                 # imported as 0, which the provider rejects in code
       initialization[0].entrypoint, # imported as "", same
+      timeout_clone,                # provider-side timeouts: import as null,
+      timeout_create,               # default to a number; never touch Proxmox
+      timeout_delete,
+      timeout_start,
+      timeout_update,
     ]
   }
 }

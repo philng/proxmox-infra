@@ -31,6 +31,13 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 tofu_dir="$repo/tofu"
 placeholder="local:vztmpl/imported-placeholder.tar.zst"
+# Container attributes tofu ignores besides the storage ones, because the
+# provider imports them differently from how it generates them:
+#   cpu[0].units, initialization[0].entrypoint: generated as 0 / "", which it
+#     then rejects, so they're left out of the code
+#   timeout_*: provider-side settings that import as null but default to a
+#     number, which would show as an update; they never touch Proxmox
+ct_ignore="cpu[0].units,initialization[0].entrypoint,timeout_clone,timeout_create,timeout_delete,timeout_start,timeout_update"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -127,7 +134,7 @@ if ((to_generate)); then
   # The provider writes two unset values that its own validation then
   # rejects: entrypoint = "" and cpu units = 0. Drop them; the lifecycle
   # block below ignores both, so the live values stay and the plan is clean.
-  awk -v ph="$placeholder" '
+  awk -v ph="$placeholder" -v extra="$ct_ignore" '
     /^[ \t]+entrypoint[ \t]*=[ \t]*""[ \t]*$/ { next }
     /^[ \t]+units[ \t]*=[ \t]*0[ \t]*$/ { next }
     /^resource "proxmox_virtual_environment_(container|vm)"/ {
@@ -152,8 +159,8 @@ if ((to_generate)); then
         print "      mount_point,        # extra volumes and bind mounts of ZFS datasets"
         print "      device_passthrough, # /dev/net/tun for Tailscale, added by Ansible"
         print "      operating_system,   # template_file_id is a placeholder"
-        print "      cpu[0].units,              # generated as 0, which the provider rejects"
-        print "      initialization[0].entrypoint, # generated as \"\", which the provider rejects"
+        n = split(extra, xs, ",")
+        for (i = 1; i <= n; i++) print "      " xs[i] ","
       } else {
         print "      disk,"
         print "      efi_disk,"
@@ -181,21 +188,32 @@ if [[ -f guests.tf ]] && grep -qE '^[[:space:]]+(entrypoint[[:space:]]*=[[:space
   tofu fmt guests.tf >/dev/null
   echo "Removed values the provider rejects (entrypoint = \"\", units = 0) from tofu/guests.tf."
 fi
-# ...and ignore those two attributes, like freshly generated code does.
-if [[ -f guests.tf ]] && grep -q 'operating_system,.*template_file_id is a placeholder' guests.tf \
-  && ! grep -q 'cpu\[0\]\.units' guests.tf; then
-  awk '{ print }
-    /operating_system,.*template_file_id is a placeholder/ {
-      print "      cpu[0].units,"
-      print "      initialization[0].entrypoint,"
-    }' guests.tf >guests.tf.tmp
+# ...and give containers from an earlier run the same ignore_changes entries
+# that freshly generated code gets (adds only the missing ones).
+if [[ -f guests.tf ]]; then
+  awk -v extra="$ct_ignore" '
+    /^resource "proxmox_virtual_environment_container"/ { ct = 1; delete seen }
+    /^resource / && !/proxmox_virtual_environment_container/ { ct = 0 }
+    ct && /^    ignore_changes = \[/ { in_ic = 1 }
+    in_ic && /^      [^ ]/ { e = $1; sub(/,$/, "", e); seen[e] = 1 }
+    in_ic && /^    \]/ {
+      n = split(extra, xs, ",")
+      for (i = 1; i <= n; i++) if (!(xs[i] in seen)) { print "      " xs[i] ","; added++ }
+      in_ic = 0
+    }
+    { print }
+    END { if (added) print added > "/dev/stderr" }
+  ' guests.tf >guests.tf.tmp 2>guests.tf.added
   mv guests.tf.tmp guests.tf
-  tofu fmt guests.tf >/dev/null
-  echo "Added cpu[0].units and initialization[0].entrypoint to ignore_changes in tofu/guests.tf."
+  if [[ -s guests.tf.added ]]; then
+    tofu fmt guests.tf >/dev/null
+    echo "Added $(cat guests.tf.added) missing ignore_changes entr(y/ies) to tofu/guests.tf (provider quirks, see ct_ignore in this script)."
+  fi
+  rm -f guests.tf.added
 fi
 
 # --- 4. Guarded plan -------------------------------------------------------
-"$repo/scripts/check-plan.sh" "${targets[@]}"
+CHECK_PLAN_CALLER=1 "$repo/scripts/check-plan.sh" "${targets[@]}"
 
 json=$(tofu show -json safe.tfplan)
 unexpected=$(jq -r '.resource_changes[]?

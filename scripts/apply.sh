@@ -29,7 +29,7 @@ fi
   || { echo "Set PVE_SSH (e.g. root@192.168.1.10) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
 export PVE_SSH
 
-"$repo/scripts/check-plan.sh" "$@"
+CHECK_PLAN_CALLER=1 "$repo/scripts/check-plan.sh" "$@"
 
 cd "$repo/tofu"
 json=$(tofu show -json safe.tfplan)
