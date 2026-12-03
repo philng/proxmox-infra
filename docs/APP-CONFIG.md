@@ -38,9 +38,8 @@ VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --diff
 
 # 3. Check the shares from a client (Finder, Explorer, mount -t nfs ...).
 
-# 4. Only then switch off Cockpit's web UI (stops and masks cockpit.socket;
-#    nothing is uninstalled).
-VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver -e disable_cockpit=true
+# Cockpit and its plugins are uninstalled by the push:
+# host_vars/fileserver/cockpit.yml. Set fileserver_cockpit: true to keep it.
 
 cd .. && git add ansible && git commit -m "Fileserver config from the repo"
 ```

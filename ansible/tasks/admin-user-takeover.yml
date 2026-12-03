@@ -97,6 +97,13 @@
             - takeover_smbd.stat.exists
             - takeover_pdbedit.stdout_lines | default([]) | select('match', '^' ~ admin_user_takes_over ~ ':') | list | length > 0
           changed_when: true
+        # Samba caches which Linux ID each login maps to (gencache), and
+        # would keep using the old admin_user's ID: logins then fail with
+        # "getpwuid(<old id>) failed".
+        - name: Clear Samba's ID cache
+          ansible.builtin.command: net cache flush
+          when: takeover_smbd.stat.exists
+          changed_when: true
       always:
         - name: Start Samba again
           ansible.builtin.service:

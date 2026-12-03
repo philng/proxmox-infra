@@ -1,0 +1,7 @@
+# Cockpit on the fileserver. false: app-config.yml uninstalls Cockpit and
+# every plugin (all cockpit* packages, purged, no autoremove) plus the
+# 45Drives apt source, on every push. The shares, Samba users and file
+# ownership all come from this repo now; Cockpit's File Sharing page edits
+# Samba's registry, which the repo's smb.conf doesn't read.
+# true: leave Cockpit alone (the repo doesn't install it).
+fileserver_cockpit: false
