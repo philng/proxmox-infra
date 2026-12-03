@@ -131,6 +131,25 @@ resource "bitwarden-secrets_secret" "samba_password" {
   note       = "Samba (file share) password for ${each.key} on the fileserver. ${local.managed_note}"
 }
 
+# --- AdGuard Home dashboard login --------------------------------------------
+# app-config.yml writes its bcrypt hash into AdGuardHome.yaml; the password
+# itself never reaches git. Rotate with credential_rotation = { adguard-admin = 1 }.
+
+resource "random_password" "adguard_admin" {
+  length           = 32
+  override_special = "-_.,:+=@%"
+  keepers = {
+    rotation = lookup(var.credential_rotation, "adguard-admin", 0)
+  }
+}
+
+resource "bitwarden-secrets_secret" "adguard_admin_password" {
+  key        = "adguard/admin-password"
+  value      = random_password.adguard_admin.result
+  project_id = local.bw_project_id
+  note       = "AdGuard Home dashboard login (set by ansible/playbooks/app-config.yml). ${local.managed_note}"
+}
+
 # --- Secret IDs for Ansible -------------------------------------------------
 # Ansible's Bitwarden lookup only takes secret IDs, so tofu writes them out.
 # IDs aren't secret, but the file is environment-specific, so it's git-ignored.
@@ -150,7 +169,8 @@ resource "local_file" "ansible_bitwarden_ids" {
           }
         },
         {
-          pve-root = { password = bitwarden-secrets_secret.pve_root_password.id }
+          pve-root      = { password = bitwarden-secrets_secret.pve_root_password.id }
+          adguard_admin = { password = bitwarden-secrets_secret.adguard_admin_password.id }
 
           samba = {
             for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }

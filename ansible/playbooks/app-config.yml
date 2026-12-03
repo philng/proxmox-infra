@@ -168,6 +168,10 @@
     app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
     adguard_dir: /opt/AdGuardHome
     adguard_repo_file: "{{ app_dir }}/AdGuardHome.yaml"
+    # The dashboard login. Its password is adguard/admin-password in
+    # Bitwarden (made by OpenTofu, tofu/credentials.tf). Set adguard_admin_user
+    # to rename the login; by default the existing name is kept.
+    adguard_bw_id: "{{ ((bitwarden_ids | default({})).adguard_admin | default({})).password | default('') }}"
   handlers:
     - name: Restart AdGuardHome
       ansible.builtin.service:
@@ -182,11 +186,26 @@
             src: "{{ adguard_dir }}/AdGuardHome.yaml"
           register: adguard_raw
 
-        - name: Merge the repo file with the live users and TLS key
+        # The login comes from Bitwarden once tofu has made the password;
+        # until then the live login is kept. The bcrypt salt is derived from
+        # the password, so the hash (and the file) only changes when the
+        # password does.
+        - name: Work out the dashboard login
+          ansible.builtin.set_fact:
+            adguard_users: >-
+              {{ [{'name': adguard_admin_user | default(((live.users | default([])) + [{'name': 'admin'}])[0].name),
+                   'password': pw | password_hash('bcrypt', salt=(pw | hash('sha256'))[:22], ident='2a')}]
+                 if adguard_bw_id else (live.users | default([])) }}
+          vars:
+            live: "{{ adguard_raw.content | b64decode | from_yaml }}"
+            pw: "{{ lookup('bitwarden.secrets.lookup', adguard_bw_id) if adguard_bw_id else '' }}"
+          no_log: true
+
+        - name: Merge the repo file with the login and the live TLS key
           ansible.builtin.set_fact:
             adguard_live: "{{ live }}"
             adguard_desired: >-
-              {{ repo | combine({'users': live.users | default([])}) | combine(tls_keep) }}
+              {{ repo | combine({'users': adguard_users}) | combine(tls_keep) }}
           vars:
             live: "{{ adguard_raw.content | b64decode | from_yaml }}"
             repo: "{{ lookup('ansible.builtin.file', adguard_repo_file) | from_yaml }}"
