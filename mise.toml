@@ -18,6 +18,10 @@ python = "3.12" # for Ansible and pre-commit, in .venv
 _.python.venv = { path = ".venv", create = true }
 # Ansible collections stay in the repo too.
 ANSIBLE_COLLECTIONS_PATH = "{{config_root}}/.ansible/collections"
+# macOS: the Bitwarden lookup (a native library) crashes Ansible's forked
+# workers ("A worker was found in a dead state") unless this is set.
+# Bitwarden's Ansible docs recommend it; it does nothing on Linux.
+OBJC_DISABLE_INITIALIZE_FORK_SAFETY = "YES"
 # Hide one noisy warning Ansible triggers on every run ("DSA is deprecated",
 # from the cryptography library via its ssh-agent code). Only that message.
 PYTHONWARNINGS = "ignore:DSA is deprecated"
