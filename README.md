@@ -240,6 +240,10 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    IntelliJ from JetBrains Toolbox. After rebuilding the VM, forget its old
    SSH host key first (`ssh-keygen -R 192.168.1.22`, and the same for
    `fedora.<tailnet>.ts.net`).
+7. Bitwarden personal API key, for the browser logins in your vault: copy
+   it from the web vault (*Settings → Security → Keys → View API key*) when
+   `setup-bitwarden.sh` asks, and type your master password whenever
+   `scripts/vault-logins.sh` runs ([docs/BITWARDEN.md](docs/BITWARDEN.md#browser-logins-in-your-vault)).
 
 **Then, in order**
 ```sh
@@ -260,6 +264,8 @@ VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, NFS, AdGuard configs
 VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora: login, Tailscale, machine-setup
 VIA_LAN=1 ansible-playbook playbooks/haos.yml           # Home Assistant: onboarding, accounts
+cd ..
+scripts/vault-logins.sh              # browser logins into your Bitwarden vault (Homelab folder)
 ```
 
 How the containers get built: `tofu/guests.tf` creates fileserver (CT 100)

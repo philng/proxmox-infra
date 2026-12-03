@@ -18,6 +18,7 @@ read from, or written to, one Secrets Manager project.
 | `haos/home-location` | you, optional, via setup-bitwarden.sh | Home Assistant's map position |
 | `haos/api-token` | you, optional, via setup-bitwarden.sh | only if the owner was made by hand |
 | `haos/backup-encryption-key` | you, via setup-bitwarden.sh | restoring Home Assistant backups |
+| `bitwarden/vault-client-id`, `-secret` | you, via setup-bitwarden.sh | your personal API key, for `scripts/vault-logins.sh` |
 
 ## One-time setup
 
@@ -77,6 +78,52 @@ scripts/tofu-init.sh && (cd tofu && tofu plan)
 ```sh
 source scripts/load-secrets.sh
 ```
+
+## Browser logins in your vault
+
+`scripts/vault-logins.sh` copies the logins you use in a browser from
+Secrets Manager into your own Bitwarden vault (Password Manager), as Login
+items with URL and username in a **Homelab** folder, so the browser
+extension fills them in. Secrets Manager stays the source of truth: run it
+again after rotating a password.
+
+| Item | Username | URL | From |
+|---|---|---|---|
+| Proxmox web UI | `philng` (realm: Linux PAM) | `https://192.168.1.10:8006` | `user/philng/password` |
+| Home Assistant | `philng` | `http://homeassistant.local` | `haos/owner-password` |
+| AdGuard Home | `philng` | `http://adguard.home.arpa` | `adguard/admin-password` |
+
+The list is `scripts/vault-logins.json`; the username follows `admin_user`
+and the Proxmox address follows `pve_lan`. Only LAN addresses are listed,
+no Tailscale names. root@pam is left out on purpose (break-glass only:
+read `pve/root-password` with bws when you need it). Samba and SSH aren't
+browser logins.
+
+**Once:** in the web vault open *Settings → Security → Keys → View API
+key*, then store `client_id` and `client_secret` (in the repo, on your
+computer):
+
+```sh
+scripts/setup-bitwarden.sh      # asks for both; Enter skips anything already done
+```
+
+**Each time** (in the repo, on your computer):
+
+```sh
+scripts/vault-logins.sh --check   # what would change; changes nothing
+scripts/vault-logins.sh           # asks for your master password
+```
+
+It logs in with the API key, asks for your master password to unlock the
+vault (Bitwarden has no way around that; `BW_PASSWORD` in your shell skips
+the prompt), creates the folder if needed, then creates or updates each
+item and reports `created`, `updated` (with what changed) or `unchanged`.
+Passwords are never printed. Anything else you add to an item, such as a
+TOTP or another field, is kept. The bw CLI keeps its own login in `.bw-cli/`
+in the repo (git-ignored), apart from any `bw` login of yours, and locks
+the vault when it's done. Items it manages carry a `managed-by:
+proxmox-infra` field; when one's entry leaves `vault-logins.json`, the next
+run asks before moving it to the trash.
 
 ## Rotating passwords and SSH keys
 

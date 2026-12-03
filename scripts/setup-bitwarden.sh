@@ -24,6 +24,7 @@
 #   - fills in your tailnet name and your Tailscale login (the policy owner)
 #     from the Tailscale app on this computer
 #     (ansible/inventory/group_vars/all/tailscale.yml and the Proxmox URL)
+#   - asks for your personal API key (Enter skips), for scripts/vault-logins.sh
 #   - asks once whether to create the Home Assistant OS and Fedora VMs, saves
 #     the answers to .env (TF_VAR_haos_enabled, TF_VAR_fedora_enabled) and
 #     turns fedora on or off in ansible/inventory/hosts.yml to match
@@ -573,6 +574,13 @@ ts haos/home-location "Home Assistant map position as lat,long (e.g. 34.05,-118.
 # username or password: profile > Security > Long-lived access tokens.
 ts haos/api-token "Home Assistant long-lived access token (only if you onboarded by hand)" \
   "Lets playbooks/haos.yml manage Home Assistant when the owner wasn't made by it."
+
+# Your personal API key, for scripts/vault-logins.sh (browser logins in your
+# own vault). Web vault: Settings > Security > Keys > View API key.
+ts bitwarden/vault-client-id "Your Bitwarden personal API key client_id (Settings > Security > Keys > View API key)" \
+  "Personal API key (Password Manager) for scripts/vault-logins.sh."
+ts bitwarden/vault-client-secret "Its client_secret" \
+  "Personal API key (Password Manager) for scripts/vault-logins.sh."
 
 # --- Summary ---------------------------------------------------------------
 existing=$(list_keys)

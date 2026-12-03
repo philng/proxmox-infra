@@ -12,6 +12,7 @@ opentofu = "1.10.7" # keep in step with .github/workflows/checks.yml
 jq = "1.8.1"
 python = "3.12" # for Ansible and pre-commit, in .venv
 "aqua:bitwarden/sdk-sm" = "1.0.0" # the bws CLI
+"aqua:bitwarden/clients" = "2026.11.1" # the bw CLI (your own vault, scripts/vault-logins.sh)
 
 [env]
 # Python packages go into .venv in this repo, never into your system Python.
@@ -45,6 +46,7 @@ run = [
   "tofu version | head -1",
   "jq --version",
   "bws --version",
+  "bw --version",
   "python --version",
   "ansible --version | head -1",
   "pre-commit --version",
