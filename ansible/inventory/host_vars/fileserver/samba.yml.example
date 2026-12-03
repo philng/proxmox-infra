@@ -1,0 +1,6 @@
+# app-config-pull.yml writes samba.yml next to this file from the users
+# already in Samba. Add a name here, run scripts/apply.sh (OpenTofu makes its
+# password in Bitwarden as samba/<name>/password), then app-config.yml.
+samba_users:
+  - alice
+  - bob

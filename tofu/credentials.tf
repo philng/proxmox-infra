@@ -102,6 +102,35 @@ resource "bitwarden-secrets_secret" "haos_owner_password" {
   note       = "Home Assistant owner account, typed in during onboarding. ${local.managed_note}"
 }
 
+# --- Samba users on the fileserver -----------------------------------------
+# The list lives in ansible/inventory/host_vars/fileserver/samba.yml (started
+# by app-config-pull.yml). Ansible only sets these passwords for users that
+# aren't in Samba yet, unless you pass -e samba_set_passwords=true.
+# Rotate one with credential_rotation = { "samba-<name>" = 1 }.
+
+locals {
+  samba_vars_file = "${path.module}/../ansible/inventory/host_vars/fileserver/samba.yml"
+
+  samba_users = fileexists(local.samba_vars_file) ? try(toset(yamldecode(file(local.samba_vars_file)).samba_users), toset([])) : toset([])
+}
+
+resource "random_password" "samba" {
+  for_each         = local.samba_users
+  length           = 24
+  override_special = "-_.,:+=@%"
+  keepers = {
+    rotation = lookup(var.credential_rotation, "samba-${each.key}", 0)
+  }
+}
+
+resource "bitwarden-secrets_secret" "samba_password" {
+  for_each   = local.samba_users
+  key        = "samba/${each.key}/password"
+  value      = random_password.samba[each.key].result
+  project_id = local.bw_project_id
+  note       = "Samba (file share) password for ${each.key} on the fileserver. ${local.managed_note}"
+}
+
 # --- Secret IDs for Ansible -------------------------------------------------
 # Ansible's Bitwarden lookup only takes secret IDs, so tofu writes them out.
 # IDs aren't secret, but the file is environment-specific, so it's git-ignored.
@@ -122,6 +151,10 @@ resource "local_file" "ansible_bitwarden_ids" {
         },
         {
           pve-root = { password = bitwarden-secrets_secret.pve_root_password.id }
+
+          samba = {
+            for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }
+          }
           # Made by tofu (tailscale.tf), or by you if tailscale_manage_keys_and_dns = false.
           tailscale = {
             auth_key = (local.tailscale_manage

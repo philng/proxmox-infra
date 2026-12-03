@@ -5,7 +5,7 @@
 # Then review with `git diff ansible/files/apps` and commit.
 #
 # Secrets are never copied: Samba password hashes stay in the guest's passdb
-# (only usernames are listed), and AdGuard's user password hashes and TLS
+# (only usernames go into inventory/host_vars/fileserver/samba.yml), and AdGuard's user password hashes and TLS
 # private key are replaced with a placeholder. app-config.yml puts the live
 # values back when it pushes.
 
@@ -13,56 +13,108 @@
   hosts: fileserver
   vars:
     app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
+    samba_vars_file: "{{ inventory_dir }}/host_vars/{{ inventory_hostname }}/samba.yml"
   tasks:
-    - name: Make the local folder
+    - name: Make the local folders
       ansible.builtin.file:
-        path: "{{ app_dir }}"
+        path: "{{ item }}"
         state: directory
         mode: "0755"
+      loop:
+        - "{{ app_dir }}"
+        - "{{ samba_vars_file | dirname }}"
       delegate_to: localhost
 
-    - name: Fetch smb.conf and exports
+    - name: Fetch exports
       ansible.builtin.fetch:
-        src: "{{ item }}"
-        dest: "{{ app_dir }}/{{ item | basename }}"
+        src: /etc/exports
+        dest: "{{ app_dir }}/exports"
         flat: true
         fail_on_missing: false
-      loop:
-        - /etc/samba/smb.conf
-        - /etc/exports
 
-    # Cockpit's File Sharing page keeps shares in the Samba registry
-    # (smb.conf has `include = registry`), not in smb.conf itself.
-    - name: Read Samba registry shares
+    - name: Read smb.conf
+      ansible.builtin.slurp:
+        src: /etc/samba/smb.conf
+      register: smb_conf_raw
+
+    # Cockpit's File Sharing page keeps shares in the Samba registry and
+    # smb.conf only says `include = registry`. While that's the case, fold the
+    # registry into one plain smb.conf so the repo holds every share. Once
+    # the repo's smb.conf is pushed, the registry is no longer read.
+    - name: Check whether smb.conf reads the registry
+      ansible.builtin.set_fact:
+        smb_uses_registry: >-
+          {{ (smb_conf_raw.content | b64decode)
+             is search('^\s*(include|config backend)\s*=\s*registry', multiline=True, ignorecase=True) }}
+
+    - name: Fold registry shares into one smb.conf
+      ansible.builtin.shell: |
+        set -o pipefail
+        tmp=$(mktemp)
+        trap 'rm -f -- "$tmp"' EXIT
+        {
+          grep -viE '^[[:space:]]*(include|config backend|registry shares)[[:space:]]*=' /etc/samba/smb.conf
+          echo
+          net conf list
+        } > "$tmp"
+        testparm -s "$tmp" 2>/dev/null
+      args:
+        executable: /bin/bash
+      register: smb_merged
+      changed_when: false
+      when: smb_uses_registry | bool
+
+    - name: Keep the registry as it was, for reference
       ansible.builtin.command: net conf list
       register: samba_registry
       changed_when: false
-      failed_when: false
+      when: smb_uses_registry | bool
 
-    - name: Save registry shares
+    - name: Save registry snapshot
       ansible.builtin.copy:
-        content: "{{ samba_registry.stdout }}\n"
-        dest: "{{ app_dir }}/samba-registry.conf"
+        content: |
+          # Samba registry on {{ inventory_hostname }} before the move to a
+          # repo-managed smb.conf. Reference only: nothing pushes this file.
+          {{ samba_registry.stdout }}
+        dest: "{{ app_dir }}/samba-registry.before-repo.conf"
         mode: "0644"
       delegate_to: localhost
-      when: samba_registry.rc == 0 and samba_registry.stdout | trim | length > 0
+      when: smb_uses_registry | bool
+
+    - name: Save smb.conf
+      ansible.builtin.copy:
+        content: |
+          {% if smb_uses_registry | bool %}
+          # Folded from smb.conf and the Cockpit/registry shares by app-config-pull.yml.
+          {{ smb_merged.stdout }}
+          {% else %}
+          {{ smb_conf_raw.content | b64decode }}
+          {% endif %}
+        dest: "{{ app_dir }}/smb.conf"
+        mode: "0644"
+      delegate_to: localhost
 
     - name: List Samba users (names only, no hashes)
       ansible.builtin.command: pdbedit -L
-      register: samba_users
+      register: samba_pdbedit
       changed_when: false
       failed_when: false
 
-    - name: Save the Samba user list
+    # Written once; after that the file in the repo is the source of truth.
+    - name: Start the repo's Samba user list
       ansible.builtin.copy:
         content: |
-          # Samba users on {{ inventory_hostname }} (from `pdbedit -L`).
-          # Reference only: add users in the guest with `smbpasswd -a NAME`.
-          {{ samba_users.stdout | default('') }}
-        dest: "{{ app_dir }}/samba-users.txt"
+          # Samba users on {{ inventory_hostname }}. app-config.yml makes sure each
+          # one exists; a new user gets a password that OpenTofu generates into
+          # Bitwarden as samba/<name>/password (run scripts/apply.sh first).
+          # Users already in Samba keep their current password.
+          {{ {'samba_users': samba_pdbedit.stdout_lines | map('split', ':') | map('first') | list}
+             | to_nice_yaml(indent=2) }}
+        dest: "{{ samba_vars_file }}"
         mode: "0644"
+        force: false
       delegate_to: localhost
-      when: samba_users.rc == 0
+      when: samba_pdbedit.rc == 0
 
 - name: Pull AdGuard Home config
   hosts: adguard

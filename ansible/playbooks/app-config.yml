@@ -14,13 +14,14 @@
   hosts: fileserver
   vars:
     app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
+    # The user list comes from inventory/host_vars/fileserver/samba.yml.
+    # -e samba_set_passwords=true also resets EXISTING users to their
+    # Bitwarden password (samba/<name>/password).
+    samba_set_passwords: false
+    # -e disable_cockpit=true switches off Cockpit's web UI (port 9090).
+    # Only do this once the shares work from the repo's smb.conf.
+    disable_cockpit: false
   handlers:
-    # Handlers run in this order: import first, then reload.
-    - name: Import registry shares
-      ansible.builtin.command: net conf import /etc/samba/registry-from-repo.conf
-      changed_when: true
-      notify: Reload smbd
-
     - name: Reload smbd
       ansible.builtin.service:
         name: smbd
@@ -30,6 +31,17 @@
       ansible.builtin.command: exportfs -ra
       changed_when: true
   tasks:
+    - name: Refuse an smb.conf that still reads the registry
+      ansible.builtin.assert:
+        that: >-
+          lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
+          is not search('^\s*(include|config backend)\s*=\s*registry', multiline=True, ignorecase=True)
+        fail_msg: >-
+          files/apps/{{ inventory_hostname }}/smb.conf still says include = registry,
+          so shares would live outside the repo. Run app-config-pull.yml to fold them in.
+        quiet: true
+      when: (app_dir ~ '/smb.conf') is file
+
     - name: Samba smb.conf
       ansible.builtin.copy:
         src: "{{ app_dir }}/smb.conf"
@@ -42,33 +54,6 @@
       when: (app_dir ~ '/smb.conf') is file
       notify: Reload smbd
 
-    # Shares made in Cockpit's File Sharing page live in the Samba registry.
-    # Compare the live registry with the repo; only import when they differ.
-    - name: Push Samba registry shares
-      when: (app_dir ~ '/samba-registry.conf') is file
-      block:
-        - name: Read live registry shares
-          ansible.builtin.command: net conf list
-          register: samba_registry
-          changed_when: false
-
-        # Stage the live registry so the next task's --diff shows live vs repo.
-        - name: Stage live registry for the diff
-          ansible.builtin.copy:
-            content: "{{ samba_registry.stdout }}\n"
-            dest: /etc/samba/registry-from-repo.conf
-            mode: "0644"
-          changed_when: false
-          check_mode: false
-
-        - name: Stage repo registry (validated by testparm)
-          ansible.builtin.copy:
-            src: "{{ app_dir }}/samba-registry.conf"
-            dest: /etc/samba/registry-from-repo.conf
-            mode: "0644"
-            validate: testparm -s %s
-          notify: Import registry shares
-
     - name: NFS exports
       ansible.builtin.copy:
         src: "{{ app_dir }}/exports"
@@ -79,6 +64,63 @@
         backup: true
       when: (app_dir ~ '/exports') is file
       notify: Re-export NFS shares
+
+    # --- Samba users (inventory/host_vars/fileserver/samba.yml) ---------------
+
+    - name: Read Linux users
+      ansible.builtin.getent:
+        database: passwd
+
+    - name: Read Samba users
+      ansible.builtin.command: pdbedit -L
+      register: samba_pdbedit
+      changed_when: false
+
+    - name: Work out which users need what
+      ansible.builtin.set_fact:
+        samba_existing: "{{ samba_pdbedit.stdout_lines | map('split', ':') | map('first') | list }}"
+        samba_wanted: "{{ samba_users | default([]) }}"
+        samba_missing_linux: "{{ samba_users | default([]) | reject('in', ansible_facts.getent_passwd.keys() | list) | list }}"
+
+    - name: Create a login-less Linux account for new Samba users
+      ansible.builtin.user:
+        name: "{{ item }}"
+        shell: /usr/sbin/nologin
+        create_home: false
+      loop: "{{ samba_missing_linux }}"
+
+    - name: Set Samba passwords from Bitwarden
+      ansible.builtin.command:
+        cmd: smbpasswd -s -a {{ item | quote }}
+        stdin: "{{ pw }}\n{{ pw }}"
+      vars:
+        pw_id: "{{ ((bitwarden_ids | default({})).samba | default({}))[item].password | default('') }}"
+        pw: >-
+          {{ lookup('bitwarden.secrets.lookup', pw_id) if pw_id
+             else undef(hint='No Bitwarden password for Samba user ' ~ item ~ '. Run scripts/apply.sh first.') }}
+      loop: "{{ samba_wanted if samba_set_passwords | bool else samba_wanted | reject('in', samba_existing) | list }}"
+      changed_when: true
+      no_log: true
+
+    - name: Mention Samba users the repo doesn't list
+      ansible.builtin.debug:
+        msg: >-
+          In Samba but not in host_vars/fileserver/samba.yml: {{ extra | join(', ') }}.
+          Remove one in the guest with  smbpasswd -x NAME  or add it to the list.
+      vars:
+        extra: "{{ samba_existing | reject('in', samba_wanted) | list }}"
+      when: extra | length > 0
+
+    # --- Cockpit (opt-in) -------------------------------------------------------
+
+    - name: Switch off Cockpit's web UI
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+        masked: true
+      loop: [cockpit.socket, cockpit.service]
+      when: disable_cockpit | bool
 
 - name: AdGuard Home config
   hosts: adguard

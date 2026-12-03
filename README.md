@@ -124,13 +124,15 @@ ansible-playbook playbooks/tailscale.yml                    # join the tailnet
 
 ## App configs (Samba, NFS, AdGuard)
 
-The fileserver's `smb.conf` and `exports` and AdGuard's `AdGuardHome.yaml`
-live in `ansible/files/apps/`. Pull the live files into git, edit them, then
-preview and push:
+The fileserver is configured from this repo only: shares in
+`ansible/files/apps/fileserver/smb.conf`, NFS in `exports`, Samba users in
+`ansible/inventory/host_vars/fileserver/samba.yml` with passwords in
+Bitwarden. AdGuard keeps its dashboard, and the repo keeps a copy of its
+settings. Edit, preview, push:
 
 ```sh
 cd ansible
-VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml        # live -> repo, then commit
+VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml        # first time, and after AdGuard UI changes
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --check --diff
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --diff      # validate, push, reload
 ```
