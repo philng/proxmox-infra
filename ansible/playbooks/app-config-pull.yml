@@ -109,6 +109,30 @@
         lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
         is not search('^[ \t]*(hosts allow|allow hosts)[ \t]*=', multiline=True, ignorecase=True)
 
+    # No printer sharing: Debian's default smb.conf shares every printer
+    # ([printers], [print$]) and runs the print spooler service. Drop both
+    # sections and switch printing off in [global]. app-config.yml refuses
+    # an smb.conf that still shares printers.
+    - name: Drop the printer shares from the repo copy
+      ansible.builtin.replace:
+        path: "{{ app_dir }}/smb.conf"
+        regexp: '(?s)^\[(printers|print\$)\][^\n]*\n.*?(?=^[ \t]*\[|\Z)'
+        replace: ""
+      delegate_to: localhost
+
+    - name: Switch printing off in [global] in the repo copy
+      ansible.builtin.lineinfile:
+        path: "{{ app_dir }}/smb.conf"
+        regexp: '^[ \t]*{{ item.key }}[ \t]*='
+        insertafter: '^\[global\]'
+        firstmatch: true
+        line: "\t{{ item.key }} = {{ item.value }}"
+        mode: "0644"
+      loop: "{{ samba_no_printing | dict2items }}"
+      loop_control:
+        label: "{{ item.key }} = {{ item.value }}"
+      delegate_to: localhost
+
     - name: List Samba users (names only, no hashes)
       ansible.builtin.command: pdbedit -L
       register: samba_pdbedit

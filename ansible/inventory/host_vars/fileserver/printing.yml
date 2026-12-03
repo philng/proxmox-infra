@@ -1,0 +1,8 @@
+# The fileserver doesn't share printers. app-config-pull.yml removes Debian's
+# default [printers] and [print$] shares and puts these in smb.conf's
+# [global]; app-config.yml refuses to push an smb.conf without them.
+samba_no_printing:
+  load printers: "no"
+  printing: bsd
+  printcap name: /dev/null
+  disable spoolss: "yes"

@@ -82,6 +82,31 @@
         quiet: true
       when: (app_dir ~ '/exports') is file
 
+    - name: Samba doesn't share printers
+      ansible.builtin.assert:
+        that:
+          - smb_text is not search('^[ \t]*\[(printers|print\$)\]', multiline=True, ignorecase=True)
+          - smb_print_missing | length == 0
+        fail_msg: >-
+          files/apps/{{ inventory_hostname }}/smb.conf must not share printers.
+          Remove any [printers] and [print$] sections and put these in [global]:
+          {{ smb_print_wanted | join(', ') }}.
+          Missing or different: {{ smb_print_missing | join(', ') or 'none' }}.
+          Running app-config-pull.yml again does this for you.
+        quiet: true
+      vars:
+        smb_text: "{{ lookup('ansible.builtin.file', app_dir ~ '/smb.conf') }}"
+        # "key = value" pairs, lower case, from smb.conf and from printing.yml.
+        smb_pairs: >-
+          {{ smb_text | regex_findall('(?m)^[ \t]*([A-Za-z][A-Za-z ]*?)[ \t]*=[ \t]*(.*?)[ \t]*$')
+             | map('join', ' = ') | map('lower') | list }}
+        smb_print_wanted: >-
+          {{ samba_no_printing | dict2items | map(attribute='key')
+             | zip(samba_no_printing.values() | map('string'))
+             | map('join', ' = ') | map('lower') | list }}
+        smb_print_missing: "{{ smb_print_wanted | reject('in', smb_pairs) | list }}"
+      when: (app_dir ~ '/smb.conf') is file
+
     - name: Samba smb.conf
       ansible.builtin.copy:
         src: "{{ app_dir }}/smb.conf"

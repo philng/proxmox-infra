@@ -18,6 +18,9 @@ python = "3.12" # for Ansible and pre-commit, in .venv
 _.python.venv = { path = ".venv", create = true }
 # Ansible collections stay in the repo too.
 ANSIBLE_COLLECTIONS_PATH = "{{config_root}}/.ansible/collections"
+# Hide one noisy warning Ansible triggers on every run ("DSA is deprecated",
+# from the cryptography library via its ssh-agent code). Only that message.
+PYTHONWARNINGS = "ignore:DSA is deprecated"
 
 [tasks.setup]
 description = "Install Ansible, pre-commit and the Ansible collections into this repo"
