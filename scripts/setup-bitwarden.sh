@@ -369,8 +369,9 @@ ts() { # key prompt note
   v=$(ask_secret "$2 (Enter to skip)")
   if [[ -n "$v" ]]; then put "$1" "$v" "$3"; else echo "    Skipped. Re-run this script to add it."; fi
 }
-# Scopes: policy_file, dns, auth_keys (tag:homelab). See docs/TAILSCALE.md.
-ts tailscale/oauth-client-id "Tailscale OAuth client ID (docs/TAILSCALE.md)" \
+# Settings > Trust credentials > OAuth, Write on policy file, DNS and auth keys
+# (tag:homelab). See docs/TAILSCALE.md.
+ts tailscale/oauth-client-id "Tailscale OAuth client ID (Settings > Trust credentials, see docs/TAILSCALE.md)" \
   "Tailscale OAuth client (policy_file, dns, auth_keys) for tofu/tailscale.tf."
 ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
   "Tailscale OAuth client (policy_file, dns, auth_keys) for tofu/tailscale.tf."

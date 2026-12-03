@@ -16,19 +16,33 @@ keeps listening on the LAN with key-only logins.
 
 ## One-time setup in the Tailscale admin console
 
-Only one thing is manual: the OAuth client tofu uses. Everything else (the
-policy, MagicDNS, the `tag:homelab` auth key) is made by tofu.
+Only one thing is manual: the OAuth credential tofu uses. Everything else
+(the policy, MagicDNS, the `tag:homelab` auth key) is made by tofu.
+Tailscale calls OAuth clients **trust credentials** now
+([docs](https://tailscale.com/docs/reference/trust-credentials)).
 
-1. *Settings → OAuth clients → Generate OAuth client* with these scopes:
-   - **Policy file**: write
-   - **DNS**: write
-   - **Auth keys**: write, with tag `tag:homelab`
+0. **Create the tag first.** The credential has to be tied to `tag:homelab`,
+   and the console only offers tags that exist in the policy. In *Access
+   controls*, add this to the policy file and save (tofu replaces the whole
+   policy later anyway):
+   ```json
+   "tagOwners": { "tag:homelab": ["autogroup:admin"] },
+   ```
+1. *Settings → Trust credentials*
+   (<https://login.tailscale.com/admin/settings/trust-credentials>), add a
+   new credential of type **OAuth**, and give it **Write** on:
+   - **Policy file** (also tick whatever it requires, e.g. Devices core
+     read and posture attributes)
+   - **DNS**
+   - **Auth keys**, with tag `tag:homelab`
+
+   Copy the client ID and secret; the secret is shown once.
 2. `scripts/setup-bitwarden.sh` asks for the client ID and secret and stores
    them in Bitwarden. It also reads your tailnet name from the Tailscale app
    on your computer and writes it to
    `ansible/inventory/group_vars/all/tailscale.yml` (commit that) and the
    Proxmox URL in `.env`.
-3. Apply tofu (`scripts/check-plan.sh` then `tofu apply safe.tfplan`). The
+3. Apply tofu (`scripts/apply.sh`). The
    policy is created first, then MagicDNS is turned on and a reusable,
    pre-approved `tag:homelab` auth key is stored in Bitwarden as
    `tailscale/auth-key`. The key lasts 90 days. Tagged machines never

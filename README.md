@@ -70,7 +70,7 @@ Works over the LAN; the node doesn't need to be on Tailscale yet.
 scripts/bootstrap.sh                          # LAN IP when asked
 source scripts/load-secrets.sh
 scripts/adopt-guests.sh adguard fileserver    # import, state only
-# Tailscale: create the OAuth client (docs/TAILSCALE.md), then
+# Tailscale: add tag:homelab, then an OAuth trust credential (docs/TAILSCALE.md)
 scripts/setup-bitwarden.sh                    # stores it
 source scripts/load-secrets.sh && scripts/apply.sh   # policy, MagicDNS, auth key
 (cd ansible && VIA_LAN=1 ansible-playbook playbooks/tailscale.yml)   # join over LAN

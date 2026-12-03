@@ -10,7 +10,7 @@
 #   - The tests block is checked by Tailscale on every update; a policy that
 #     breaks these promises is rejected.
 #
-# Credentials: an OAuth client stored in Bitwarden as
+# Credentials: an OAuth trust credential (Settings > Trust credentials) stored in Bitwarden as
 # tailscale/oauth-client-id and tailscale/oauth-client-secret, with scopes
 #   policy_file             always
 #   auth_keys (tag:homelab) and dns   when tailscale_manage_keys_and_dns = true
@@ -67,8 +67,9 @@ data "bitwarden-secrets_secret" "tailscale_oauth_client_secret" {
 provider "tailscale" {
   oauth_client_id     = local.tailscale_ready ? data.bitwarden-secrets_secret.tailscale_oauth_client_id[0].value : "not-configured"
   oauth_client_secret = local.tailscale_ready ? data.bitwarden-secrets_secret.tailscale_oauth_client_secret[0].value : "not-configured"
-  scopes              = concat(["policy_file"], var.tailscale_manage_keys_and_dns ? ["auth_keys", "dns"] : [])
-  tailnet             = "-" # the tailnet the OAuth client belongs to
+  # No scopes listed: the token gets whatever the credential was granted
+  # (policy file plus its prerequisites, DNS, auth keys).
+  tailnet = "-" # the tailnet the OAuth client belongs to
 }
 
 locals {
