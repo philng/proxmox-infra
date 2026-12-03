@@ -8,9 +8,22 @@
 #     API token itself from Bitwarden.
 #   - Ansible's bitwarden.secrets lookup reads BWS_ACCESS_TOKEN.
 
-_repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Find the repo from this file's own path. BASH_SOURCE is bash-only; zsh
+# (the macOS default shell) needs ${(%):-%x}. Fall back to git, then cwd.
+if [ -n "${ZSH_VERSION:-}" ]; then
+  # shellcheck disable=SC2296  # zsh-only expansion, never run by bash
+  _src="${(%):-%x}"
+else
+  _src="${BASH_SOURCE[0]:-}"
+fi
+if [ -n "$_src" ] && [ -f "$(dirname "$_src")/load-secrets.sh" ]; then
+  _repo="$(cd "$(dirname "$_src")/.." && pwd)"
+else
+  _repo="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+fi
+unset _src
 if [[ ! -f "$_repo/.env" ]]; then
-  echo "No .env. Copy .env.example to .env first (docs/BITWARDEN.md)." >&2
+  echo "No .env in $_repo. Run scripts/setup-bitwarden.sh (or copy .env.example)." >&2
   return 1 2>/dev/null || exit 1
 fi
 set -a
