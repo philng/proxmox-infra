@@ -215,6 +215,20 @@ bw() {
   fi
   rm -f -- "$err"
 }
+# Keys of the secrets in our project. bws answers 404 instead of an empty
+# list when there are no secrets yet, so treat that as empty.
+list_keys() {
+  local out err
+  if out=$(bws secret list --output json 2>/dev/null); then
+    jq -r --arg p "$project_id" '.[] | select(.projectId == $p) | .key' <<<"$out"
+    return 0
+  fi
+  err=$(bws secret list --output json 2>&1 >/dev/null || true)
+  grep -q '404' <<<"$err" && return 0
+  echo "ERROR: bws secret list failed:" >&2
+  echo "$err" >&2
+  exit 1
+}
 access_hint="Bitwarden says 404 when the machine account can't do this. In Secrets Manager:
   Projects > $project_name > Machine accounts: add your machine account with
   'Can read, write'. If the project doesn't exist, create it there
@@ -236,8 +250,7 @@ if [[ "$(env_get BW_ORGANIZATION_ID)" != "$org_id" ]]; then
   echo "    Saved the organization ID to .env"
 fi
 
-existing=$(bw "$access_hint" secret list --output json \
-  | jq -r --arg p "$project_id" '.[] | select(.projectId == $p) | .key')
+existing=$(list_keys)
 has() { grep -qxF "$1" <<<"$existing"; }
 put() { # key value note
   bw "$access_hint" secret create --note "$3" --output none -- "$1" "$2" "$project_id" >/dev/null
@@ -320,8 +333,7 @@ ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
 # tailscale/auth-key is created by tofu (tofu/tailscale.tf).
 
 # --- Summary ---------------------------------------------------------------
-existing=$(bw "$access_hint" secret list --output json \
-  | jq -r --arg p "$project_id" '.[] | select(.projectId == $p) | .key')
+existing=$(list_keys)
 missing=()
 for k in tofu/state-passphrase proxmox/api-token tailscale/oauth-client-id tailscale/oauth-client-secret; do
   has "$k" || missing+=("$k")
