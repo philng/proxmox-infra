@@ -152,3 +152,27 @@
   become: false
   check_mode: false # edits the repo copy only; review with git diff
   when: takeover_samba_yml.stat.exists
+
+# Once you've checked the takeover worked, the old admin_user's home folder
+# (kept as /home/<name>.uid<id>) goes too: set admin_user_takeover_cleanup
+# (host_vars/<host>/users.yml).
+- name: Find the old home folder kept aside
+  ansible.builtin.find:
+    paths: /home
+    patterns: ["{{ admin_user }}.uid*"]
+    file_type: directory
+  register: takeover_leftovers
+  when:
+    - takeover_old is none
+    - admin_user_takeover_cleanup | default(false) | bool
+
+- name: Remove it
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ takeover_leftovers.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when:
+    - takeover_old is none
+    - admin_user_takeover_cleanup | default(false) | bool

@@ -50,10 +50,15 @@ report() { # $1 = heading, $2 = jq filter producing lines
 # Generated values (passwords, SSH keys, the local IDs file, the tailnet auth
 # key once it expires) are replaced on purpose when you rotate credentials. They live only in state and Bitwarden.
 # A generated password or key may also just go away (e.g. a guest dropped from
-# guest_credentials); deleting the Bitwarden secret that holds it is still blocked.
+# guest_credentials); deleting the Bitwarden secret that holds it is still blocked,
+# except the Samba password of a user you moved to samba_users_absent
+# (host_vars/fileserver/samba.yml), which is removed on purpose.
 report "plan deletes or replaces resources" '
-  .resource_changes[]? | select(.change.actions | index("delete"))
+  (.planned_values.outputs.samba_users_retired.value // []) as $retired
+  | .resource_changes[]? | select(.change.actions | index("delete"))
   | select((.type | test("^(random_password|tls_private_key|tailscale_tailnet_key)$")) | not)
+  | select(((.address | test("^bitwarden-secrets_secret\\.samba_password\\[")) and (.change.actions == ["delete"])
+           and ((.index // "") as $i | $retired | index($i))) | not)
   | select(((.type == "local_file") and (.change.actions | index("create"))) | not)
   | "\(.address) (\(.change.actions | join(" -> ")))"'
 
@@ -78,6 +83,10 @@ if (( fail )); then
   echo "Plan refused. Nothing was applied." >&2
   exit 1
 fi
+
+retired=$(jq -r '[.resource_changes[]? | select(.change.actions == ["delete"])
+  | select(.address | test("^bitwarden-secrets_secret\\.samba_password\\[")) | .index] | join(", ")' <<<"$json")
+[[ -z "$retired" ]] || echo "Removes the Bitwarden Samba password of retired user(s): $retired (samba_users_absent)."
 
 echo "Plan passed the safety checks."
 # adopt-guests.sh and apply.sh check further and ask before applying.
