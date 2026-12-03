@@ -50,6 +50,14 @@ API refuses it.
 **Phase 2, managing guests: a narrow role with no storage admin.**
 
 ```sh
+PVE_SSH=root@pve scripts/token-role.sh guests     # switch (readonly to go back)
+PVE_SSH=root@pve scripts/token-role.sh status
+```
+
+The token value stays the same, so Bitwarden needs no change. The script
+runs the equivalent of:
+
+```sh
 pveum role add TofuGuests -privs "VM.Allocate VM.Audit VM.Clone \
   VM.Config.CDROM VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk \
   VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options \
@@ -71,6 +79,15 @@ so the token can never add or change them. Set them in the UI or with
 `pct set`.
 
 ## Before any apply that changes real guests
+
+One command does all three steps below, and only runs the backup check and
+snapshot when the plan touches guests:
+
+```sh
+PVE_SSH=root@pve scripts/apply.sh     # extra args go to tofu plan, e.g. -target=...
+```
+
+By hand:
 
 1. **Back up and snapshot:**
    ```sh
