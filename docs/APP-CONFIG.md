@@ -61,9 +61,11 @@ Shares are only for the home LAN. `app-config.yml` refuses to push:
 - an `exports` line that exports to anyone else, including a wildcard or a
   share with no client at all (which means everyone)
 
-The first pull adds `hosts allow = <home LAN> 127.0.0.1` to the repo's
-`smb.conf` if it has none, so you'll see it in `git diff`. Pushing that
-also stops anything outside the LAN from connecting. The tailnet policy
+Every pull sets `hosts allow = <home LAN> 127.0.0.1 ::1` in the repo's
+`smb.conf`, so you'll see it in `git diff`. The fileserver's LAN IPv6
+prefixes are home-specific, so they never go into git: the push adds them to
+that line only in the copy it writes to the fileserver. Pushing also stops
+anything outside the LAN from connecting. The tailnet policy
 blocks SMB and NFS too (docs/NETWORK.md).
 
 ## No printer or home-folder sharing

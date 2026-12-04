@@ -68,7 +68,7 @@
         fail_msg: >-
           files/apps/{{ inventory_hostname }}/smb.conf must limit Samba to the LAN.
           Put this in its [global] section (and no other "hosts allow" lines):
-          hosts allow = {{ (smb_hosts_allow | default(fileserver_allowed_clients + ['127.0.0.1'])) | join(' ') }}.
+          hosts allow = {{ (smb_hosts_allow_repo | default(fileserver_allowed_clients + ['127.0.0.1'])) | join(' ') }}.
           Found: {{ smb_allow | default([]) | join(' | ') or 'no hosts allow line' }}
         quiet: true
       when: (app_dir ~ '/smb.conf') is file
@@ -121,9 +121,15 @@
         smb_print_missing: "{{ smb_print_wanted | reject('in', smb_pairs) | list }}"
       when: (app_dir ~ '/smb.conf') is file
 
+    # The repo copy lists only fileserver_allowed_clients; the [global]
+    # hosts allow line pushed to the guest also gets the fileserver's live LAN
+    # IPv6 prefixes (smb-normalize.yml), which stay out of git.
     - name: Samba smb.conf
       ansible.builtin.copy:
-        src: "{{ app_dir }}/smb.conf"
+        content: >-
+          {{ lookup('ansible.builtin.file', app_dir ~ '/smb.conf', rstrip=false)
+             | regex_replace(smb_global_allow_re,
+                             '\g<1>hosts allow = ' ~ (smb_hosts_allow | default(smb_hosts_allow_repo) | join(' '))) }}
         dest: /etc/samba/smb.conf
         owner: root
         group: root
@@ -131,6 +137,9 @@
         backup: true
         validate: testparm -s %s
       when: (app_dir ~ '/smb.conf') is file
+      vars:
+        # The first hosts allow line inside [global].
+        smb_global_allow_re: '(?ms)^(\[global\][^\n]*\n(?:(?!^[ \t]*\[).)*?^[ \t]*)(?:hosts allow|allow hosts)[ \t]*=[^\n]*'
       notify: Reload smbd
 
     - name: NFS exports
