@@ -14,9 +14,8 @@ home_lan_gateway: 192.168.1.1
 guest_firewall:
   fileserver:
     vmid: 100
-    # SMB, plus NFSv4 (2049) and rpcbind (111). NFSv3 clients also need
-    # mountd/statd, which use random ports unless pinned in the guest.
-    in: ["tcp/445", "tcp/2049", "tcp/111", "udp/111", "tcp/22"]
+    # SMB only (no NFS).
+    in: ["tcp/445", "tcp/22"]
   adguard:
     vmid: 101
     in: ["tcp/53", "udp/53", "tcp/80", "tcp/443", "tcp/3000", "tcp/22"]

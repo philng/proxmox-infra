@@ -1,7 +1,7 @@
 # App configs: fileserver and AdGuard
 
-Both guests are managed from this repo. The fileserver's shares, NFS exports
-and Samba users live in git, and Cockpit's web UI can be switched off.
+Both guests are managed from this repo. The fileserver's shares and Samba
+users live in git, and Cockpit's web UI can be switched off.
 AdGuard's settings live in git too; its dashboard is for logs and stats.
 
 Both playbooks reach the LXCs through the node with `pct`, so the guests
@@ -10,7 +10,6 @@ need no SSH. Use `VIA_LAN=1` until the node is on Tailscale.
 | What | In the repo | Live |
 |---|---|---|
 | Samba shares and settings | `ansible/files/apps/fileserver/smb.conf` | `/etc/samba/smb.conf` |
-| NFS exports | `ansible/files/apps/fileserver/exports` | `/etc/exports` |
 | Samba users | `ansible/inventory/host_vars/fileserver/samba.yml` | `pdbedit -L` |
 | Samba passwords | Bitwarden, `samba/<name>/password` | passdb in the guest |
 | AdGuard | `ansible/files/apps/adguard/AdGuardHome.yaml` | `/opt/AdGuardHome/AdGuardHome.yaml` |
@@ -25,7 +24,7 @@ shares into one plain `smb.conf`, so the repo holds every share.
 source scripts/load-secrets.sh
 cd ansible
 
-# 1. Pull. Writes smb.conf (registry shares folded in), exports, a snapshot
+# 1. Pull. Writes smb.conf (registry shares folded in), a snapshot
 #    of the registry for reference, and host_vars/fileserver/samba.yml with
 #    the users Samba has today. Nothing on the guest changes.
 VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml
@@ -36,7 +35,7 @@ git diff; git status            # read smb.conf: every share should be there
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --check --diff
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --diff
 
-# 3. Check the shares from a client (Finder, Explorer, mount -t nfs ...).
+# 3. Check the shares from a client (Finder, Explorer).
 
 # Cockpit and its plugins are uninstalled by the push:
 # host_vars/fileserver/cockpit.yml. Set fileserver_cockpit: true to keep it.
@@ -58,15 +57,13 @@ Shares are only for the home LAN. `app-config.yml` refuses to push:
   `fileserver_allowed_clients` (`ansible/inventory/host_vars/fileserver/network.yml`:
   your home networks from `group_vars/all/lan.yml`, plus the IPv6 prefixes on
   the fileserver's LAN interface)
-- an `exports` line that exports to anyone else, including a wildcard or a
-  share with no client at all (which means everyone)
 
 Every pull sets `hosts allow = <home LAN> 127.0.0.1 ::1` in the repo's
 `smb.conf`, so you'll see it in `git diff`. The fileserver's LAN IPv6
 prefixes are home-specific, so they never go into git: the push adds them to
 that line only in the copy it writes to the fileserver. Pushing also stops
 anything outside the LAN from connecting. The tailnet policy
-blocks SMB and NFS too (docs/NETWORK.md).
+blocks SMB too (docs/NETWORK.md).
 
 ## No printer or home-folder sharing
 
@@ -94,7 +91,8 @@ The settings live in `ansible/inventory/host_vars/fileserver/printing.yml`.
 
 **A share or a Samba setting:** edit `ansible/files/apps/fileserver/smb.conf`.
 
-**An NFS export:** edit `ansible/files/apps/fileserver/exports`.
+There's no NFS: the fileserver shares over Samba only, and `lxc-guests.yml`
+keeps the NFS server uninstalled.
 
 **A new Samba user:** add the name to
 `ansible/inventory/host_vars/fileserver/samba.yml`, then run
@@ -115,7 +113,6 @@ What the push does:
   is refused and the live one stays. It also refuses a file that says
   `include = registry`. On a change smbd reloads, and connected clients
   stay connected.
-- **exports** is copied, then `exportfs -ra` applies it.
 - **Users:** a missing user gets a Linux account with no login shell and
   no home folder, and its Samba password from Bitwarden. Users already in
   Samba are left alone. `-e samba_set_passwords=true` resets every listed

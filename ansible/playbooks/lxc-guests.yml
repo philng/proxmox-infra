@@ -3,7 +3,7 @@
 #   1. On the node, as root: the fileserver's bind mounts and any custom ID
 #      mapping (host_vars/<guest>/lxc.yml). The tofu API token can't set these.
 #   2. Python in each container, so Ansible can manage it.
-#   3. Samba (and NFS if exports lists shares) on the fileserver, AdGuard Home
+#   3. Samba on the fileserver, AdGuard Home
 #      on adguard.
 # app-config.yml then pushes their settings from the repo.
 #
@@ -206,7 +206,7 @@
     - name: Automatic security updates
       ansible.builtin.import_tasks: ../tasks/auto-security-updates.yml
 
-- name: Fileserver packages (Samba, NFS)
+- name: Fileserver packages (Samba)
   hosts: fileserver
   handlers:
     - name: Folder for the fresh-Samba note
@@ -221,12 +221,12 @@
         dest: /var/lib/proxmox-infra/samba-new
         mode: "0644"
   vars:
-    app_dir: "{{ playbook_dir }}/../files/apps/{{ inventory_hostname }}"
-    # NFS only when the repo's exports file lists something.
-    fileserver_nfs: >-
-      {{ (app_dir ~ '/exports') is file and
-         (lookup('ansible.builtin.file', app_dir ~ '/exports').splitlines()
-          | map('trim') | reject('match', '^(#|$)') | list | length > 0) }}
+    # Packages the fileserver needs, marked as installed on purpose. The old
+    # TurnKey image had them marked "automatic", so `apt autoremove` would
+    # have uninstalled Samba.
+    fileserver_keep_packages: [samba, sudo, rsync]
+    # NFS isn't used (the shares are Samba only), so it's removed.
+    fileserver_absent_packages: [nfs-kernel-server, nfs-common, rpcbind]
   tasks:
     - name: Install Samba
       ansible.builtin.apt:
@@ -239,11 +239,24 @@
       # an empty list is expected, so leave it a note.
       notify: [Folder for the fresh-Samba note, Note that Samba's user list starts empty]
 
-    - name: Install the NFS server
+    - name: Which needed packages are marked automatic
+      ansible.builtin.command:
+        argv: "{{ ['apt-mark', 'showauto'] + fileserver_keep_packages }}"
+      register: fileserver_auto
+      changed_when: false
+      check_mode: false
+
+    - name: Mark them as installed on purpose
+      ansible.builtin.command:
+        argv: "{{ ['apt-mark', 'manual'] + fileserver_auto.stdout_lines }}"
+      when: fileserver_auto.stdout_lines | length > 0
+      changed_when: true
+
+    - name: Remove the NFS server
       ansible.builtin.apt:
-        name: nfs-kernel-server
-        state: present
-      when: fileserver_nfs | bool
+        name: "{{ fileserver_absent_packages }}"
+        state: absent
+        purge: true
 
     - name: Samba runs at boot
       ansible.builtin.service:

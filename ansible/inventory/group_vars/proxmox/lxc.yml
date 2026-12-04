@@ -10,6 +10,9 @@
 # (lxc_template_os). lxc-template.yml downloads the newest build of it once
 # and links it to lxc_template_name, the stable name tofu uses.
 lxc_template_os: debian-13-standard
+# CPU architecture of the node. pveam lists other builds of the same series
+# too (arm64 sorts after amd64), so only this one is picked.
+lxc_template_arch: amd64
 lxc_template_name: debian-13-standard_proxmox-infra_amd64.tar.zst
 
 # Proxmox storage the template goes in. It must be a directory storage (the

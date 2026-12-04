@@ -71,8 +71,7 @@ What `--check` can't show:
 - `raw`, `command` and `shell` tasks are skipped unless they're marked
   `check_mode: false`. In this repo those are read-only lookups (GitHub
   keys, `ip -6 route`), the HAOS script's own dry run, and edits to the
-  **repo's** copy of a config (`smb-normalize.yml`, the admin-user
-  takeover). The summary lists the repo files that changed; review them
+  **repo's** copy of a config (`smb-normalize.yml`). The summary lists the repo files that changed; review them
   with `git diff`.
 - A task that depends on an earlier task's real result (a download, a
   reboot) may fail or report differently in check mode.

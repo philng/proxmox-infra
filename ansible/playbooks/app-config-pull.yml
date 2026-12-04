@@ -1,4 +1,4 @@
-# Copy the live fileserver (Samba, NFS) and AdGuard Home configs into the repo
+# Copy the live fileserver (Samba) and AdGuard Home configs into the repo
 # so they are versioned in git. Nothing on the guests changes.
 #   source scripts/load-secrets.sh && cd ansible
 #   VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml
@@ -24,13 +24,6 @@
         - "{{ app_dir }}"
         - "{{ samba_vars_file | dirname }}"
       delegate_to: localhost
-
-    - name: Fetch exports
-      ansible.builtin.fetch:
-        src: /etc/exports
-        dest: "{{ app_dir }}/exports"
-        flat: true
-        fail_on_missing: false
 
     - name: Read smb.conf
       ansible.builtin.slurp:
