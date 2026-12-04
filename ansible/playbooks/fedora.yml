@@ -120,6 +120,13 @@
     - name: Your login (password, sudo group, exact GitHub keys)
       ansible.builtin.import_tasks: ../tasks/admin-user.yml
 
+    # Your own Podman containers (sideout-autoregister, docs/SIDEOUT.md) keep
+    # running while you're logged out and start at boot.
+    - name: Keep your own services running when you're logged out
+      ansible.builtin.command: loginctl enable-linger {{ admin_user }}
+      args:
+        creates: /var/lib/systemd/linger/{{ admin_user }}
+
     - name: Tailscale
       ansible.builtin.import_tasks: ../tasks/tailscale.yml
 

@@ -241,7 +241,9 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    and what machine-setup itself leaves to you, once: run `claude` to sign
    in to Claude Code. After rebuilding the VM, forget its old SSH host key
    first (`ssh-keygen -R 192.168.1.22`, and the same for
-   `fedora.<tailnet>.ts.net`).
+   `fedora.<tailnet>.ts.net`). sideout-autoregister, if you use it: move it
+   over with `scripts/move-sideout.sh`, or run its `./sideout setup` once
+   for the Google and CourtReserve logins ([docs/SIDEOUT.md](docs/SIDEOUT.md)).
 7. Bitwarden personal API key, for the browser logins in your vault: copy
    it from the web vault (*Settings → Security → Keys → View API key*) when
    `setup-bitwarden.sh` asks, and type your master password whenever
