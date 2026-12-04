@@ -1,59 +1,95 @@
-# Finish the Fedora server VM after scripts/apply.sh has created it, then
+# Finish the Fedora CoreOS VM after scripts/apply.sh has created it, then
 # keep it in line. Safe to re-run.
 #
 #   source scripts/load-secrets.sh && cd ansible
 #   VIA_LAN=1 ansible-playbook playbooks/fedora.yml   # first time (before Tailscale)
 #   ansible-playbook playbooks/fedora.yml             # afterwards
 #
-# 1. Waits for the unattended install to finish (it reboots into the disk).
-# 2. Your login: password from Bitwarden, exact GitHub keys, then removes the
-#    installer's temporary passwordless sudo.
+# 1. Switches stock CoreOS to machine-setup's CoreOS image (machine_setup_image)
+#    and restarts into it. Stock CoreOS has no Python, so this part uses only
+#    shell commands; the image brings Python and Ansible.
+# 2. Your login: password from Bitwarden, exact GitHub keys, sudo.
 # 3. Joins the tailnet (tag:homelab, Tailscale SSH).
-# 4. Clones machine-setup and runs its bootstrap.sh as you, the way its
-#    README says, with vars/local.yml written from group_vars/all/fedora.yml.
-#    bootstrap.sh is non-interactive here (no terminal), so it asks nothing.
+# 4. Clones machine-setup and runs its bootstrap.sh --profile coreos as you,
+#    with vars/local.yml written from group_vars/all/fedora.yml. After that
+#    machine-setup pulls and re-applies itself every 30 minutes.
+#
+# Ansible logs in as CoreOS's `core` user (keys from tofu's cloud-init drive),
+# which has passwordless sudo on CoreOS.
 
-- name: Fedora server VM
+- name: Fedora CoreOS VM
   hosts: fedora
   become: true
   gather_facts: false
   vars:
     machine_setup_dir: "/home/{{ admin_user }}/machine-setup"
-    machine_setup_sudoers: /etc/sudoers.d/zz-proxmox-infra-machine-setup
+    ghcr_token_id: "{{ ((bitwarden_ids | default({})).machine_setup | default({})).ghcr_token | default(none) }}"
   tasks:
-    # The installer runs for 10-20 minutes after the VM is created.
-    - name: Wait for the install to finish and SSH to answer
-      ansible.builtin.wait_for_connection:
-        timeout: 3600
-        sleep: 15
+    # Stock CoreOS has no Python, so wait_for_connection can't be used yet.
+    - name: Wait for the VM to answer on SSH
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: 22
+        search_regex: OpenSSH
+        timeout: 1800
+      delegate_to: localhost
+      become: false
+
+    - name: Which image is it running?
+      ansible.builtin.raw: rpm-ostree status --booted --json
+      register: fedora_rpm_ostree
+      changed_when: false
+
+    - name: Read it
+      ansible.builtin.set_fact:
+        fedora_on_image: >-
+          {{ (fedora_rpm_ostree.stdout | from_json).deployments[0]['container-image-reference'] | default('')
+             is search(machine_setup_image.split(':')[0] | regex_escape) }}
+
+    - name: Switch to machine-setup's CoreOS image
+      when: not fedora_on_image
+      block:
+        - name: The GHCR token must be in Bitwarden
+          ansible.builtin.assert:
+            that: ghcr_token_id | default('', true) | length > 0
+            fail_msg: >-
+              machine-setup's image is private, and Bitwarden has no
+              machine-setup/ghcr-token yet. Run scripts/setup-bitwarden.sh, then
+              scripts/apply.sh (it writes the ID for Ansible), then this again.
+            quiet: true
+
+        # Where rpm-ostree looks for registry logins; kept for every update.
+        - name: Registry login for the image
+          ansible.builtin.raw: >-
+            umask 077; mkdir -p /etc/ostree &&
+            printf '%s' '{{ {'auths': {'ghcr.io': {'auth': (admin_user_github_keys ~ ':'
+            ~ lookup('bitwarden.secrets.lookup', ghcr_token_id)) | b64encode}}} | to_json }}'
+            > /etc/ostree/auth.json
+          changed_when: true
+          no_log: true
+
+        # --bypass-driver: stock CoreOS leaves updates to Zincati; the image
+        # turns Zincati off and updates with rpm-ostree instead.
+        - name: Rebase to {{ machine_setup_image }}
+          ansible.builtin.raw: rpm-ostree rebase --bypass-driver 'ostree-unverified-registry:{{ machine_setup_image }}'
+          changed_when: true
+
+        - name: Restart into it
+          ansible.builtin.reboot:
+            reboot_timeout: 1800
 
     - name: Gather facts
       ansible.builtin.setup:
 
-    - name: This must be the machine-setup image
-      ansible.builtin.stat:
-        path: /run/ostree-booted
-      register: fedora_ostree
-
-    - name: Check the image
-      ansible.builtin.assert:
-        that: fedora_ostree.stat.exists
-        fail_msg: "{{ inventory_hostname }} isn't an ostree (Atomic) system; was it installed from the kickstart?"
-        quiet: true
-
     - name: Your login (password, sudo group, exact GitHub keys)
       ansible.builtin.import_tasks: ../tasks/admin-user.yml
-
-    - name: Remove the installer's temporary passwordless sudo
-      ansible.builtin.file:
-        path: /etc/sudoers.d/zz-proxmox-infra-firstboot
-        state: absent
 
     - name: Tailscale
       ansible.builtin.import_tasks: ../tasks/tailscale.yml
 
     - name: Clone machine-setup
-      become: false
+      become: true
+      become_user: "{{ admin_user }}"
       ansible.builtin.git:
         repo: "{{ machine_setup_repo }}"
         dest: "{{ machine_setup_dir }}"
@@ -63,7 +99,8 @@
     # What bootstrap.sh would ask on a first run (it skips questions without
     # a terminal). Kept in step with group_vars/all/fedora.yml.
     - name: Write machine-setup's vars/local.yml
-      become: false
+      become: true
+      become_user: "{{ admin_user }}"
       ansible.builtin.copy:
         dest: "{{ machine_setup_dir }}/vars/local.yml"
         mode: "0644"
@@ -73,7 +110,10 @@
 
     # bootstrap.sh needs sudo without a password when there's no terminal
     # (machine-setup's own test VMs run it the same way). Only for this run.
+    # It sees the machine is already on its image and skips the switch.
     - name: Run machine-setup's bootstrap.sh
+      vars:
+        machine_setup_sudoers: /etc/sudoers.d/zz-proxmox-infra-machine-setup
       block:
         - name: Passwordless sudo for this run only
           ansible.builtin.copy:
@@ -83,33 +123,13 @@
             validate: visudo -cf %s
 
         - name: Run bootstrap.sh {{ machine_setup_args | join(' ') }}
-          become: false
+          become: true
+          become_user: "{{ admin_user }}"
           ansible.builtin.command:
             argv: "{{ ['./bootstrap.sh'] + machine_setup_args }}"
             chdir: "{{ machine_setup_dir }}"
           register: machine_setup_run
-          changed_when: >-
-            machine_setup_run.stdout is search('changed=[1-9]')
-            or machine_setup_run.stdout is search('Switching')
-          async: 5400
-          poll: 30
-
-        # bootstrap.sh only switches images and stops when the machine isn't on
-        # the image yet (or moves it to signature-checked updates); it says to
-        # restart and run it again.
-        - name: Restart into the new image
-          ansible.builtin.reboot:
-            reboot_timeout: 1800
-          when: machine_setup_run.stdout is search('Restart \(systemctl reboot\)')
-
-        - name: Run bootstrap.sh again, after the restart
-          become: false
-          ansible.builtin.command:
-            argv: "{{ ['./bootstrap.sh'] + machine_setup_args }}"
-            chdir: "{{ machine_setup_dir }}"
-          register: machine_setup_rerun
-          changed_when: machine_setup_rerun.stdout is search('changed=[1-9]')
-          when: machine_setup_run.stdout is search('Restart \(systemctl reboot\)')
+          changed_when: machine_setup_run.stdout is search('changed=[1-9]')
           async: 5400
           poll: 30
 
@@ -121,4 +141,4 @@
 
     - name: What machine-setup did
       ansible.builtin.debug:
-        msg: "{{ (machine_setup_rerun.stdout_lines | default(machine_setup_run.stdout_lines, true) | default([]))[-12:] }}"
+        msg: "{{ (machine_setup_run.stdout_lines | default([]))[-12:] }}"

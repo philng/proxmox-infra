@@ -29,7 +29,7 @@ if [[ -f "$repo/.env" ]]; then
   set +a
 fi
 # Say which VMs are off, since an off VM is simply left out of the plan.
-for vm in haos:"Home Assistant OS" fedora:Fedora; do
+for vm in haos:"Home Assistant OS" fedora:"Fedora CoreOS"; do
   var="TF_VAR_${vm%%:*}_enabled"
   if [[ "${!var:-false}" != true ]]; then
     echo "The ${vm#*:} VM is off ($var isn't true). To create it: scripts/env-set.sh $var true"

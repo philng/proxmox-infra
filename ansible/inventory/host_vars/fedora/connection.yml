@@ -1,10 +1,10 @@
-# How Ansible reaches the Fedora VM: Tailscale first, the LAN address from
-# group_vars/all/fedora.yml as the fallback (VIA_LAN=1, needed until it has
-# joined Tailscale). machine-setup's image turns root SSH off, so Ansible logs
-# in as your own login and uses sudo with its password from Bitwarden.
+# How Ansible reaches the Fedora CoreOS VM: Tailscale first, the LAN address
+# from group_vars/all/fedora.yml as the fallback (VIA_LAN=1, needed until it
+# has joined Tailscale). It logs in as CoreOS's own `core` user, whose SSH
+# keys come from tofu's cloud-init drive and who has passwordless sudo, so it
+# works before your login exists too.
 ansible_host: "{{ fedora_ip if via_lan else fedora_hostname ~ '.' ~ tailscale_tailnet }}"
-ansible_user: "{{ admin_user }}"
-ansible_become_password: "{{ lookup('bitwarden.secrets.lookup', bitwarden_ids.admin_user.password) }}"
+ansible_user: core
 
 # machine-setup makes zsh your login shell; users.yml keeps it that way.
 admin_user_shell: /usr/bin/zsh

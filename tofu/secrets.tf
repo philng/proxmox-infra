@@ -8,6 +8,7 @@
 #                            manage the tailnet policy (tailscale.tf)
 #   haos/backup-encryption-key  Home Assistant's backup key (docs/HAOS.md)
 #   haos/home-location, haos/api-token  optional, for playbooks/haos.yml
+#   machine-setup/ghcr-token  pulls machine-setup's private image (fedora.yml)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key

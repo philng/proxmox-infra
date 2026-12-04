@@ -244,7 +244,7 @@ vm_choice() { # $1 = variable, $2 = question
 if [[ -z "$(env_get TF_VAR_haos_enabled)" || -z "$(env_get TF_VAR_fedora_enabled)" ]]; then
   step "VMs"
   vm_choice TF_VAR_haos_enabled "Create the Home Assistant OS VM?"
-  vm_choice TF_VAR_fedora_enabled "Create the Fedora server VM (set up by machine-setup)?"
+  vm_choice TF_VAR_fedora_enabled "Create the Fedora CoreOS VM (set up by machine-setup)?"
 fi
 inv_file="$repo/ansible/inventory/hosts.yml"
 [[ -f "$inv_file" ]] || cp "$repo/ansible/inventory/hosts.yml.example" "$inv_file"
@@ -581,6 +581,14 @@ ts bitwarden/vault-client-id "Your Bitwarden personal API key client_id (Setting
   "Personal API key (Password Manager) for scripts/vault-logins.sh."
 ts bitwarden/vault-client-secret "Its client_secret" \
   "Personal API key (Password Manager) for scripts/vault-logins.sh."
+
+# machine-setup's images are private on GHCR. playbooks/fedora.yml uses this
+# to switch the Fedora CoreOS VM to its image (and it stays on the VM for
+# updates). Only asked while the VM is turned on.
+if [[ "$(env_get TF_VAR_fedora_enabled)" == true ]]; then
+  ts machine-setup/ghcr-token "GitHub token with only read:packages, for machine-setup's image (github.com/settings/tokens/new?scopes=read:packages)" \
+    "Pulls ghcr.io/philng/machine-setup-coreos for the Fedora CoreOS VM (playbooks/fedora.yml)."
+fi
 
 # --- Summary ---------------------------------------------------------------
 existing=$(list_keys)

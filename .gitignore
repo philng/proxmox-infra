@@ -31,3 +31,6 @@ ansible/inventory/group_vars/all/bitwarden_ids.yml
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Written by playbooks/vm-media.yml (your GitHub SSH keys, for tofu)
+.generated/
