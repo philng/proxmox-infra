@@ -1,5 +1,5 @@
 # pip install -r requirements.txt   (use a virtualenv)
-ansible-core>=2.17
+ansible-core>=2.22   # 2.21 crashes on Python 3.15 guests (Fedora CoreOS)
 bitwarden-sdk   # bitwarden.secrets lookup
 passlib         # password_hash on Python 3.13+
 bcrypt          # bcrypt backend for passlib (AdGuard login hash)
