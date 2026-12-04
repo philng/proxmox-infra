@@ -17,7 +17,8 @@
 #      date from then on (it pulls itself every 30 minutes).
 
 fedora_vm_id: 111
-fedora_hostname: fedora
+# The VM's name in Proxmox, its hostname and its Tailscale name.
+fedora_hostname: fedora-coreos
 fedora_cores: 4
 fedora_memory_mb: 8192
 fedora_disk_gb: 64

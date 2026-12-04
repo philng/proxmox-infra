@@ -24,7 +24,20 @@
   gather_facts: false
   vars:
     machine_setup_dir: "/home/{{ admin_user }}/machine-setup"
+    sideout_dir: "/home/{{ admin_user }}/Projects/sideout-autoregister"
+    sideout_dashboard_port: 6081
     ghcr_token_id: "{{ ((bitwarden_ids | default({})).machine_setup | default({})).ghcr_token | default(none) }}"
+  handlers:
+    # So sideout accepts its new tailnet address.
+    - name: Restart sideout
+      become: true
+      become_user: "{{ admin_user }}"
+      ansible.builtin.systemd_service:
+        name: sideout
+        scope: user
+        state: restarted
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd[admin_user][1] }}"
   tasks:
     # Stock CoreOS has no Python, so wait_for_connection can't be used yet.
     - name: Wait for the VM to answer on SSH
@@ -117,6 +130,12 @@
     - name: Gather facts
       ansible.builtin.setup:
 
+    # The VM's hostname follows fedora_hostname (cloud-init only set it on the
+    # first boot).
+    - name: Hostname
+      ansible.builtin.hostname:
+        name: "{{ fedora_hostname }}"
+
     - name: Your login (password, sudo group, exact GitHub keys)
       ansible.builtin.import_tasks: ../tasks/admin-user.yml
 
@@ -207,3 +226,36 @@
     - name: What machine-setup did
       ansible.builtin.debug:
         msg: "{{ (machine_setup_run.stdout_lines | default([]))[-12:] }}"
+
+    # sideout-autoregister's page (docs/SIDEOUT.md), on your tailnet only:
+    # tailscale serve (never Funnel) at https://<fedora_hostname>.<tailnet>/.
+    # sideout itself still only lets your own Tailscale login in
+    # (DASHBOARD_USERS in its .env, set by its `./sideout remote on`).
+    - name: Find sideout-autoregister
+      ansible.builtin.stat:
+        path: "{{ sideout_dir }}/.env"
+      register: sideout_env
+
+    - name: Put sideout's page on your tailnet
+      when: sideout_env.stat.exists
+      block:
+        - name: Tell sideout its tailnet address
+          become: true
+          become_user: "{{ admin_user }}"
+          ansible.builtin.lineinfile:
+            path: "{{ sideout_dir }}/.env"
+            regexp: '^DASHBOARD_HOSTS='
+            line: "DASHBOARD_HOSTS={{ fedora_hostname }}.{{ tailscale_tailnet }}"
+            mode: "0600"
+          notify: Restart sideout
+
+        - name: Read what Tailscale serves
+          ansible.builtin.command: tailscale serve status --json
+          register: ts_serve
+          changed_when: false
+          check_mode: false
+
+        - name: Serve sideout's page on the tailnet (HTTPS, port 443)
+          ansible.builtin.command: tailscale serve --bg --https=443 http://127.0.0.1:{{ sideout_dashboard_port }}
+          when: ts_serve.stdout is not search('127\\.0\\.0\\.1:' ~ sideout_dashboard_port)
+          changed_when: true

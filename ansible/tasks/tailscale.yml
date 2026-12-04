@@ -64,3 +64,14 @@
   ansible.builtin.command:
     argv: [tailscale, set, "--ssh={{ tailscale_ssh | lower }}"]
   changed_when: false
+
+# Hosts that set tailscale_hostname keep that name on the tailnet, also after
+# a rename (the join above only names a machine the first time).
+- name: Keep the Tailscale name in line
+  ansible.builtin.command:
+    argv: [tailscale, set, "--hostname={{ tailscale_hostname }}"]
+  when:
+    - tailscale_hostname is defined
+    - ts_status.rc == 0
+    - ((ts_status.stdout | from_json).Self | default({})).HostName | default('') != tailscale_hostname
+  changed_when: true

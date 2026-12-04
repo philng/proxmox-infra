@@ -11,5 +11,8 @@ admin_user_shell: /usr/bin/zsh
 
 # A new VM has a new host key: accept it the first time, but still refuse a
 # key that CHANGES. After rebuilding the VM, forget the old one first:
-#   ssh-keygen -R 192.168.1.22; ssh-keygen -R fedora.<tailnet>.ts.net
+#   ssh-keygen -R 192.168.1.22; ssh-keygen -R fedora-coreos.<tailnet>.ts.net
 ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
+
+# Its Tailscale name follows the VM's name (tasks/tailscale.yml keeps it so).
+tailscale_hostname: "{{ fedora_hostname }}"
