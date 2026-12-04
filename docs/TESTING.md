@@ -98,7 +98,7 @@ on a **new** guest made for the test, then removed:
 - Disks on the local drives only (`local-lvm`), never on ZFS. The guards
   refuse anything else.
 - A new, unused VMID. Never the existing guests: fileserver (100),
-  adguard (101), hermesagent (102) or Home Assistant (110).
+  adguard (101), Home Assistant (110) or Fedora CoreOS (111).
 - Removed again once the test is done (also with a yes), together with
   anything made only for it.
 

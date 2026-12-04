@@ -20,8 +20,7 @@ guest_firewall:
   adguard:
     vmid: 101
     in: ["tcp/53", "udp/53", "tcp/80", "tcp/443", "tcp/3000", "tcp/22"]
-  # VMID from group_vars/all/fedora.yml (102 is hermesagent, which this
-  # repo leaves alone). VNC to its desktop is Tailscale-only.
+  # VMID from group_vars/all/fedora.yml.
   fedora:
     vmid: "{{ fedora_vm_id }}"
     in: ["tcp/22"]

@@ -69,7 +69,7 @@ resource "proxmox_virtual_environment_container" "example" {
 # --- Full VMs (fedora) -----------------------------------------------------
 resource "proxmox_virtual_environment_vm" "example" {
   node_name = var.node_name
-  vm_id     = 102
+  vm_id     = 111
 
   # ...generated config...
 
