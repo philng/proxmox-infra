@@ -82,8 +82,8 @@ answers, the node goes back to its old address by itself after 20 minutes.
 Don't run `scripts/apply.sh` between merging and the move: it would switch
 the containers to DHCP on the old network early.
 
-`guest_vlan_ids` (tofu) can still tag a guest's NIC, but nothing uses it:
-the whole port is on the server network.
+Each guest's VLAN tag is `guest_vlans` in `lan.yml` (fileserver, AdGuard and
+Fedora on 50, Home Assistant on 20); tofu reads it, and vmbr0 is VLAN-aware.
 
 ### What UniFi needs to match
 

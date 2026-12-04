@@ -107,7 +107,7 @@ resource "proxmox_virtual_environment_vm" "fedora" {
     bridge      = var.vm_bridge
     model       = "virtio"
     mac_address = local.fedora.fedora_mac
-    vlan_id     = lookup(var.guest_vlan_ids, "fedora", null)
+    vlan_id     = lookup(local.guest_vlans, "fedora", null)
     firewall    = true # lets the Proxmox firewall filter this NIC (docs/NETWORK.md)
   }
 
