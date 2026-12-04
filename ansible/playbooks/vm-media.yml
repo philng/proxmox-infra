@@ -81,7 +81,7 @@
     - name: Fetch the CoreOS image
       when: not coreos_stat.stat.exists
       block:
-        - name: Read the stream {{ coreos_stream }}
+        - name: Read the Fedora CoreOS stream
           ansible.builtin.uri:
             url: "https://builds.coreos.fedoraproject.org/streams/{{ coreos_stream }}.json"
             return_content: true
@@ -96,7 +96,7 @@
             coreos_artifact: "{{ coreos_stream_json.json.architectures.x86_64.artifacts.proxmoxve }}"
 
         # Downloaded to /var/tmp, checked, then unpacked under the name tofu uses.
-        - name: Download Fedora CoreOS {{ coreos_release }}
+        - name: Download the Fedora CoreOS image
           ansible.builtin.get_url:
             url: "{{ coreos_disk.location }}"
             dest: "{{ coreos_xz }}"
