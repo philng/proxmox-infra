@@ -1,0 +1,5 @@
+# machine-setup's CoreOS profile re-applies itself every 30 minutes as you
+# (machine-setup-pull.timer), with no terminal to type a password into, so
+# your login has sudo without a password on this VM only. Every other guest
+# keeps the default (group_vars/all/users.yml: false). Philip chose this.
+admin_user_sudo_nopasswd: true

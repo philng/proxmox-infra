@@ -28,7 +28,9 @@ What it does on each machine:
   a bash shell (zsh on the Fedora VM, which machine-setup sets up) and the
   `sudo` group (`wheel` on Fedora)
 - sets its password from Bitwarden. sudo asks for it unless you set
-  `admin_user_sudo_nopasswd: true`
+  `admin_user_sudo_nopasswd: true` (the Fedora CoreOS VM does, in
+  `host_vars/fedora/sudo.yml`, because machine-setup re-applies itself there
+  every 30 minutes with no terminal to type a password into)
 - writes `~philng/.ssh/authorized_keys` with exactly the keys on
   https://github.com/philng.keys plus `admin_user_extra_keys`
 - on the Proxmox host, adds `philng@pam` to the web UI as Administrator
