@@ -10,6 +10,8 @@ override.tf.json
 *_override.tf
 
 # Secrets
+# The Bitwarden tofu provider's own (encrypted) cache
+tofu/.bw-provider-state
 .env
 *.secret
 secrets.auto.tfvars
@@ -28,9 +30,15 @@ ansible/inventory/group_vars/all/bitwarden_ids.yml
 .venv/
 .ansible/
 
+# Logs of scripts/dry-run.sh
+.dry-run/
+
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Written by scripts/hosts.sh (your devices' IPs and MACs; rebuilt any time)
+dns/hosts.json
 
 # Written by playbooks/vm-media.yml (your GitHub SSH keys, for tofu)
 .generated/

@@ -9,7 +9,8 @@
 # Names are the Proxmox names, lowercased; the domain is local_domain from
 # ansible/inventory/group_vars/all/dns.yml (home.arpa, the name reserved for
 # home networks, RFC 8375), or LOCAL_DOMAIN if set.
-# dns/hosts.json format (stable, sorted by name; no timestamps, so git only
+# dns/hosts.json (git-ignored: it lists your devices' addresses) format
+# (stable, sorted by name; no timestamps, so a diff only
 # shows real changes):
 #   {"domain": "home.arpa",
 #    "hosts": [{"name": "fileserver", "fqdn": "fileserver.home.arpa",

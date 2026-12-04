@@ -1,5 +1,8 @@
-# Static checks only. This workflow has no Proxmox credentials and never
-# runs plan or apply, so it cannot touch the live node.
+# Static checks only. This workflow has no Proxmox, guest or Bitwarden
+# credentials and never runs plan or apply, so it cannot touch the live node.
+#
+# It installs the toolchain the same way your Mac does (scripts/bootstrap.sh
+# and mise.toml), so a tool that's missing or broken there fails here first.
 name: checks
 
 on:
@@ -13,19 +16,34 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    env:
+      # mise downloads tofu, bws and bw from GitHub releases; the token
+      # only raises the API rate limit.
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: opentofu/setup-opentofu@v1
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          tofu_version: 1.10.7
-          tofu_wrapper: false
+          path: |
+            ~/.local/share/mise
+            ~/.cache/pip
+            ~/.cache/pre-commit
+          key: tools-${{ runner.os }}-${{ hashFiles('mise.toml', 'ansible/requirements.*', '.pre-commit-config.yaml') }}
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      # A known-good mise, the version your Mac runs. 2026.11.15 can't fetch
+      # sigstore's trust root on macOS runners, so no tool installed.
+      # Raise it here (and with `mise self-update` on the Mac) together.
+      - name: Install mise (pinned)
+        env:
+          MISE_VERSION: v2026.11.14
+        run: curl -fsSL https://mise.run | sh
 
-      - name: Run pre-commit hooks
-        run: |
-          pip install pre-commit
-          pre-commit run --all-files --show-diff-on-failure
+      - name: Bootstrap (same script as on your Mac)
+        run: scripts/bootstrap.sh --no-shell-hook --no-bitwarden
+
+      - name: Every tool the scripts need is there
+        run: mise exec -- scripts/doctor.sh --tools
+
+      - name: Run pre-commit hooks (lint, tofu validate, Ansible checks, guards)
+        run: mise exec -- pre-commit run --all-files --show-diff-on-failure

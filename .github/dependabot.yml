@@ -1,0 +1,8 @@
+# Keeps the pinned GitHub Actions (commit hashes) current. Each update is a
+# PR that runs the same checks as any other.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

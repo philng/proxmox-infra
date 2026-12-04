@@ -1,0 +1,41 @@
+# Your Mac runs scripts/bootstrap.sh, so check it on macOS too whenever the
+# toolchain changes. Installs tools only; no credentials, nothing remote.
+name: bootstrap-macos
+
+on:
+  pull_request:
+    paths:
+      - mise.toml
+      - scripts/bootstrap.sh
+      - scripts/doctor.sh
+      - ansible/requirements.*
+      - .pre-commit-config.yaml
+      - .github/workflows/bootstrap-macos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: macos-latest
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # A known-good mise, the version your Mac runs. 2026.11.15 can't fetch
+      # sigstore's trust root on macOS runners, so no tool installed.
+      # Raise it here (and with `mise self-update` on the Mac) together.
+      - name: Install mise (pinned)
+        env:
+          MISE_VERSION: v2026.11.14
+        run: curl -fsSL https://mise.run | sh
+
+      - name: Bootstrap
+        run: scripts/bootstrap.sh --no-shell-hook --no-bitwarden
+
+      - name: Every tool the scripts need is there
+        run: mise exec -- scripts/doctor.sh --tools
+
+      - name: Ansible checks run on macOS too
+        run: mise exec -- scripts/check-ansible.sh

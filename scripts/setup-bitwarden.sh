@@ -125,10 +125,10 @@ suffix=""
 if [[ -n "$ts_cli" ]]; then
   suffix=$("$ts_cli" status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty' || true)
 fi
-ts_vars="$repo/ansible/inventory/group_vars/all/tailscale.yml"
-if [[ -n "$suffix" ]] && grep -q '^tailscale_tailnet: tail0000.ts.net' "$ts_vars"; then
-  sed -i.bak "s/^tailscale_tailnet: tail0000.ts.net/tailscale_tailnet: $suffix/" "$ts_vars" && rm -f "$ts_vars.bak"
-  step "Tailnet is $suffix (saved to group_vars/all/tailscale.yml; commit it)"
+# Saved to .env, not git (Ansible reads TAILSCALE_TAILNET from there).
+if [[ -n "$suffix" && "$(env_get TAILSCALE_TAILNET)" != "$suffix" ]]; then
+  env_set TAILSCALE_TAILNET "$suffix"
+  step "Tailnet is $suffix (saved to .env as TAILSCALE_TAILNET)"
 fi
 
 # --- Your Tailscale login (the tailnet policy only lets this login in) ------

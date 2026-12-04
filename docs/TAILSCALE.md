@@ -39,9 +39,8 @@ Tailscale calls OAuth clients **trust credentials** now
    Copy the client ID and secret; the secret is shown once.
 2. `scripts/setup-bitwarden.sh` asks for the client ID and secret and stores
    them in Bitwarden. It also reads your tailnet name from the Tailscale app
-   on your computer and writes it to
-   `ansible/inventory/group_vars/all/tailscale.yml` (commit that) and the
-   Proxmox URL in `.env`.
+   on your computer and saves it, with the Proxmox URL, in `.env`
+   (`TAILSCALE_TAILNET`; it stays out of git).
 3. Apply tofu (`scripts/apply.sh`). The
    policy is created first, then MagicDNS is turned on and a reusable,
    pre-approved `tag:homelab` auth key is stored in Bitwarden as

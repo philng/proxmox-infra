@@ -1,0 +1,17 @@
+# Regression test for filter_plugins/resolves.py, which decides between
+# Tailscale and the LAN (group_vars/all/connection.yml). Offline: run by
+# scripts/check-ansible.sh on localhost, with no inventory.
+- name: Filter plugins
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: The resolves filter
+      ansible.builtin.assert:
+        that:
+          - "'localhost' | resolves"
+          - "not ('' | resolves)"
+          - "not (none | resolves)"
+          # .invalid never resolves (RFC 6761).
+          - "not ('pve.example.invalid' | resolves)"
+        quiet: true

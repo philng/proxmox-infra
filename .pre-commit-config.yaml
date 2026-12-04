@@ -1,9 +1,12 @@
 # Install once:  pip install pre-commit && pre-commit install
 # Run by hand:   pre-commit run --all-files
-# Needs `tofu` and `jq` on PATH. Nothing here talks to Proxmox.
+# Hooks are pinned to commit hashes (the tag is in the comment). To update:
+#   pre-commit autoupdate --freeze
+# Needs the repo's toolchain on PATH (scripts/bootstrap.sh): tofu, jq and
+# Ansible. Nothing here talks to Proxmox, a guest or Bitwarden.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: cef0300fd0fc4d2a87a85fa2093c6b283ea36f4b # frozen: v5.0.0
     hooks:
       - id: trailing-whitespace
       - id: end-of-file-fixer
@@ -14,22 +17,22 @@ repos:
 
   # Scans for API tokens, private keys, passwords etc. in staged files.
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.21.2
+    rev: 43fae355e6fe4d99d2a7b240a224b85e2903aeb4 # frozen: v8.21.2
     hooks:
       - id: gitleaks
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+    rev: 745eface02aef23e168a8afb6b5737818efbea95 # frozen: v0.11.0.1
     hooks:
       - id: shellcheck
 
   - repo: https://github.com/ansible/ansible-lint
-    rev: v26.11.1
+    rev: b5609548ec49df35aabb89b6cb71de8f398cd195 # frozen: v26.11.1
     hooks:
       - id: ansible-lint
         language_version: python3
         files: ^ansible/
-        args: [ansible/playbooks]
+        args: [ansible/playbooks, ansible/tests]
         pass_filenames: false
 
   - repo: local
@@ -52,6 +55,13 @@ repos:
         language: system
         entry: scripts/tofu-validate.sh
         files: ^tofu/
+        pass_filenames: false
+
+      - id: ansible-checks
+        name: ansible syntax, hosts, task lists and tests (offline)
+        language: system
+        entry: scripts/check-ansible.sh
+        files: ^(ansible/|scripts/check-ansible\.sh$)
         pass_filenames: false
 
       - id: storage-guards

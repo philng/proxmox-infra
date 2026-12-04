@@ -8,7 +8,7 @@
 #   mise run versions      # tool versions
 
 [tools]
-opentofu = "1.10.7" # keep in step with .github/workflows/checks.yml
+opentofu = "1.10.7" # CI installs from this file too (scripts/bootstrap.sh)
 jq = "1.8.1"
 python = "3.12" # for Ansible and pre-commit, in .venv
 "aqua:bitwarden/sdk-sm" = "1.0.0" # the bws CLI
