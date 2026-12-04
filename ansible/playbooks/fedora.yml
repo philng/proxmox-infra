@@ -75,9 +75,34 @@
           ansible.builtin.raw: rpm-ostree rebase --bypass-driver 'ostree-unverified-registry:{{ machine_setup_image }}'
           changed_when: true
 
+        # ansible.builtin.reboot needs Python, which stock CoreOS doesn't
+        # have, so: schedule the restart, then wait for SSH to go and come back.
         - name: Restart into it
-          ansible.builtin.reboot:
-            reboot_timeout: 1800
+          ansible.builtin.raw: systemd-run --on-active=5 --timer-property=AccuracySec=1 systemctl reboot
+          changed_when: true
+
+        - name: Wait for it to go down
+          ansible.builtin.wait_for:
+            host: "{{ ansible_host }}"
+            port: 22
+            state: stopped
+            timeout: 300
+          delegate_to: localhost
+          become: false
+
+        - name: Wait for it to come back on the new image
+          ansible.builtin.wait_for:
+            host: "{{ ansible_host }}"
+            port: 22
+            search_regex: OpenSSH
+            delay: 10
+            timeout: 1800
+          delegate_to: localhost
+          become: false
+
+        - name: Wait for SSH logins (and Python, from the image)
+          ansible.builtin.wait_for_connection:
+            timeout: 600
 
     - name: Gather facts
       ansible.builtin.setup:
