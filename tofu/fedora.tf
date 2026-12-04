@@ -126,7 +126,7 @@ resource "proxmox_virtual_environment_vm" "fedora" {
     ]
     precondition {
       condition     = length(local.fedora_ssh_keys) > 1
-      error_message = "No GitHub SSH keys for the Fedora CoreOS VM yet: run ansible-playbook playbooks/vm-media.yml first (it writes .generated/github-ssh-keys.pub)."
+      error_message = "No GitHub SSH keys for the Fedora CoreOS VM yet: run (cd ansible && VIA_LAN=1 ansible-playbook playbooks/vm-media.yml) first. It writes .generated/github-ssh-keys.pub, and says so if it thinks the VM is off."
     }
   }
 }

@@ -24,8 +24,13 @@
     coreos_keys_file: "{{ playbook_dir }}/../../.generated/github-ssh-keys.pub"
   tasks:
     - name: Skip Fedora CoreOS when it's turned off
-      ansible.builtin.meta: end_host
       when: not (fedora_vm_enabled | bool)
+      block:
+        - name: Say why
+          ansible.builtin.debug:
+            msg: Fedora CoreOS is off (TF_VAR_fedora_enabled isn't true in .env), so no image or keys.
+        - name: End here
+          ansible.builtin.meta: end_host
 
     - name: Fetch your SSH keys from GitHub
       ansible.builtin.uri:

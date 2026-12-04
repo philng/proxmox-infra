@@ -1,13 +1,14 @@
 # Which VMs are turned on: the same TF_VAR_haos_enabled / TF_VAR_fedora_enabled
-# answers scripts/setup-bitwarden.sh saved to .env for tofu. Read from the
-# environment (after `source scripts/load-secrets.sh`) or straight from .env,
-# so playbooks/vm-media.yml only fetches media for VMs you want.
+# answers scripts/setup-bitwarden.sh / env-set.sh saved to .env for tofu.
+# .env comes first, like scripts/apply.sh: a shell that sourced
+# load-secrets.sh before a change still has the old value in its environment.
+# The environment is only used when .env doesn't say.
 vm_env_text: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../.env', errors='ignore') | default('', true) }}"
 haos_vm_enabled: >-
-  {{ (lookup('ansible.builtin.env', 'TF_VAR_haos_enabled')
-      or (vm_env_text | regex_search('^TF_VAR_haos_enabled="?(true|false)', '\1', multiline=True)
-          | default(['false'], true) | first)) | bool }}
+  {{ ((vm_env_text | regex_search('^TF_VAR_haos_enabled="?(true|false)', '\1', multiline=True) | default([''], true) | first)
+      or lookup('ansible.builtin.env', 'TF_VAR_haos_enabled')
+      or 'false') | bool }}
 fedora_vm_enabled: >-
-  {{ (lookup('ansible.builtin.env', 'TF_VAR_fedora_enabled')
-      or (vm_env_text | regex_search('^TF_VAR_fedora_enabled="?(true|false)', '\1', multiline=True)
-          | default(['false'], true) | first)) | bool }}
+  {{ ((vm_env_text | regex_search('^TF_VAR_fedora_enabled="?(true|false)', '\1', multiline=True) | default([''], true) | first)
+      or lookup('ansible.builtin.env', 'TF_VAR_fedora_enabled')
+      or 'false') | bool }}
