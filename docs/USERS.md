@@ -63,28 +63,11 @@ console.
 
 Set `root_ssh_in_guests: true` and run `users.yml` to turn root SSH back on.
 
-## Moving the file shares from nas to philng
+## Who owns the shared files
 
-The shared files belong to ID 1000, which was the `nas` account. Files store
-the number, not the name, so `users.yml` renames nas to philng on the
-fileserver (`host_vars/fileserver/users.yml`): every file then shows philng
-and nothing is re-owned or changes permissions. The old philng account
-(ID 1001) goes; its home folder is kept as `/home/philng.uid1001`. nas's
-Samba login goes and philng's stays, and nas moves to `samba_users_absent`
-in your `samba.yml`. philng stays in the `nas_shares` group the files
-belong to, so adding another person later is just group membership.
-
-1. **Make sure philng's Samba login works** (you connect as philng today).
-2. **Preview, then run** (Samba restarts, so your Mac reconnects):
-   ```sh
-   source scripts/load-secrets.sh && cd ansible
-   ansible-playbook playbooks/users.yml --limit fileserver --check --diff
-   ansible-playbook playbooks/users.yml --limit fileserver --diff
-   ```
-   The preview says "Would rename nas (ID 1000) to philng".
-3. **Check from your Mac.** In Finder, press Cmd-K and connect to
-   `smb://fileserver.home.arpa/<share>` (or the LAN IP) as philng. Make and
-   delete a file. Save the philng login on any other device that used nas.
-
-Running it again does nothing. On a rebuilt container philng is simply
-created with ID 1000.
+The shared files belong to ID 1000 inside the fileserver, so your login
+there gets ID 1000 (`host_vars/fileserver/users.yml`) and every file shows
+as yours. Your login is in the `nas_shares` group the files belong to, so
+adding another person later is just group membership. On the Proxmox node
+the same files show as `nas:nas_shares` (the container's IDs shifted by
+100000); those two names are labels on the node, not logins.

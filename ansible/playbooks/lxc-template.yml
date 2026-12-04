@@ -20,22 +20,44 @@
         path: "{{ lxc_template_path }}"
       register: lxc_template_stat
 
+    # An earlier version could pick another architecture's build (arm64 sorts
+    # after amd64). If the stable name is a hard link to such a build, fetch
+    # the right one again.
+    - name: Check which build the stable name points to
+      ansible.builtin.command:
+        argv: [find, "{{ lxc_template_dir }}", -maxdepth, "1", -samefile, "{{ lxc_template_path }}",
+               "!", -name, "{{ lxc_template_name }}", -printf, "%f\n"]
+      register: lxc_template_links
+      changed_when: false
+      check_mode: false
+      when: lxc_template_stat.stat.exists
+
+    - name: Remember whether it's the wrong architecture
+      ansible.builtin.set_fact:
+        lxc_template_wrong_arch: >-
+          {{ lxc_template_links.stdout_lines | default([])
+             | select('search', '_[a-z0-9]+\\.tar') | reject('search', '_' ~ lxc_template_arch ~ '\\.tar')
+             | list | length > 0 }}
+
     # updates.yml sets lxc_template_refresh, so the stable name moves to the
     # newest build even when a template is already there.
     - name: Fetch the newest build
-      when: not lxc_template_stat.stat.exists or (lxc_template_refresh | default(false) | bool)
+      when: >-
+        not lxc_template_stat.stat.exists or lxc_template_wrong_arch | bool
+        or (lxc_template_refresh | default(false) | bool)
       block:
         - name: Refresh the template index
           ansible.builtin.command: pveam update
           changed_when: false
           check_mode: false
 
-        - name: Pick the newest build of the template
+        - name: Pick the newest build of the template for {{ lxc_template_arch }}
           ansible.builtin.shell:
             cmd: >-
               set -o pipefail;
               pveam available --section system | awk '{print $2}'
-              | { grep -F -- {{ (lxc_template_os ~ '_') | quote }} || true; } | sort -V | tail -n 1
+              | { grep -F -- {{ (lxc_template_os ~ '_') | quote }} || true; }
+              | { grep -F -- {{ ('_' ~ lxc_template_arch ~ '.tar') | quote }} || true; } | sort -V | tail -n 1
             executable: /bin/bash
           register: lxc_available
           changed_when: false
@@ -49,7 +71,7 @@
           ansible.builtin.assert:
             that: lxc_template_build | length > 0
             fail_msg: >-
-              pveam lists no {{ lxc_template_os }} template. Set lxc_template_os in
+              pveam lists no {{ lxc_template_os }} template for {{ lxc_template_arch }}. Set lxc_template_os in
               inventory/group_vars/proxmox/lxc.yml to one that `pveam available --section system` shows.
             quiet: true
 
@@ -67,3 +89,31 @@
             mode: "0644"
           # Under --check the new build isn't downloaded, so there's nothing to link.
           when: not ansible_check_mode
+
+    # Other builds of the series (older ones, other architectures) aren't
+    # used once the stable name points to the right one.
+    - name: Find other builds of the template
+      ansible.builtin.find:
+        paths: "{{ lxc_template_dir }}"
+        patterns: ["{{ lxc_template_os }}_*"]
+        excludes: ["{{ lxc_template_name }}"]
+      register: lxc_template_others
+
+    - name: Check the stable name again
+      ansible.builtin.stat:
+        path: "{{ lxc_template_path }}"
+      register: lxc_template_now
+
+    - name: Remove the other builds
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ lxc_template_others.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      # Only once the stable name is a build of the right architecture, and
+      # never the file it's linked to.
+      when:
+        - lxc_template_now.stat.exists
+        - not ansible_check_mode or not (lxc_template_wrong_arch | bool)
+        - item.inode != lxc_template_now.stat.inode

@@ -2,7 +2,7 @@
 # then made buildable: on a fresh node `scripts/apply.sh` creates both from
 # the Debian template that ansible/playbooks/lxc-template.yml downloads, and
 # ansible/playbooks/lxc-guests.yml adds what only root can set (bind mounts)
-# and installs Samba/NFS and AdGuard Home. See README "Rebuilding from scratch".
+# and installs Samba and AdGuard Home. See README "Rebuilding from scratch".
 #
 # The existing containers must keep planning as no change: everything that
 # differs between "how it was built" and "how it is now" sits in

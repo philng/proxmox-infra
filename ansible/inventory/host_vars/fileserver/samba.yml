@@ -4,5 +4,4 @@
 # Users already in Samba keep their current password.
 samba_users:
 - philng
-samba_users_absent:
-- nas
+samba_users_absent: []

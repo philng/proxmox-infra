@@ -19,7 +19,7 @@ pools, datasets, disks or Proxmox storage entries. See
 ```
 scripts/   setup, safety checks (plan check, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
-docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, NFS, AdGuard configs), USERS.md (your login)
+docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, AdGuard configs), USERS.md (your login)
 ```
 
 ## Tools
@@ -138,10 +138,10 @@ ansible-playbook playbooks/rotate-credentials.yml           # on demand only
 ansible-playbook playbooks/tailscale.yml                    # join the tailnet
 ```
 
-## App configs (Samba, NFS, AdGuard)
+## App configs (Samba, AdGuard)
 
 The fileserver is configured from this repo only: shares in
-`ansible/files/apps/fileserver/smb.conf`, NFS in `exports`, Samba users in
+`ansible/files/apps/fileserver/smb.conf`, Samba users in
 `ansible/inventory/host_vars/fileserver/samba.yml` with passwords in
 Bitwarden. AdGuard's settings live in `ansible/files/apps/adguard/` with
 its login in Bitwarden; the dashboard is for logs and stats. Edit, preview,
@@ -261,11 +261,11 @@ cd ..
 scripts/apply.sh                     # secrets, tailnet policy, MagicDNS, creates the guests and VMs
 cd ansible
 VIA_LAN=1 ansible-playbook playbooks/proxmox-host.yml   # repos, root keys, key-only SSH
-VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml     # bind mounts, Samba/NFS, AdGuard Home
+VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml     # bind mounts, Samba, AdGuard Home
 VIA_LAN=1 ansible-playbook playbooks/users.yml          # your login everywhere
 VIA_LAN=1 ansible-playbook playbooks/tailscale.yml      # join the tailnet
 VIA_LAN=1 ansible-playbook playbooks/firewall.yml
-VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, NFS, AdGuard configs
+VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, AdGuard configs
 VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora CoreOS: image, login, Tailscale, machine-setup
 VIA_LAN=1 ansible-playbook playbooks/haos.yml           # Home Assistant: onboarding, accounts
 cd ..
@@ -277,7 +277,7 @@ and adguard (CT 101) from the Debian template that `lxc-template.yml`
 downloads, with the same IDs, MACs, IPs, sizes and network. Then
 `lxc-guests.yml` does what only root can: the fileserver's bind mounts of
 the data folders (`ansible/inventory/host_vars/fileserver/lxc.yml`), plus
-Python, Samba (NFS if `exports` lists shares) and AdGuard Home. Finally
+Python, Samba and AdGuard Home. Finally
 `app-config.yml` writes their settings. On a fresh install it sets up the
 Samba users and AdGuard's login from Bitwarden. Differences from the
 originals: Debian 13 instead of whatever they were built from, and adguard
@@ -297,7 +297,7 @@ ID mapping, so a rebuild gets the same one (commit it).
 login and SSH keys on every machine; every password and key (made by tofu,
 kept in Bitwarden); the Tailscale policy, MagicDNS and auth key; the
 guest definitions (`tofu/guests.tf`), their OS template, bind mounts and
-the packages inside (Samba, NFS, AdGuard Home); the Samba, NFS and AdGuard configs and
+the packages inside (Samba, AdGuard Home); the Samba and AdGuard configs and
 Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition;
 the Fedora VM, its unattended install and its machine-setup run.
 

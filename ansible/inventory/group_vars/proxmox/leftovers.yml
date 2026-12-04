@@ -1,0 +1,29 @@
+# Files on the node that were confirmed unused and are removed by
+# proxmox-host.yml (project rule: remove leftovers once verified). Only paths
+# on the node's own disk are allowed here: /home, the `local` storage
+# (/var/lib/vz) and apt's source list folder. The play refuses anything else,
+# and never touches the data pools or the shares' host folders.
+#
+# Once a file is gone the entry does nothing, so keeping the list is harmless.
+# On a rebuilt node none of these exist.
+node_leftovers_absent:
+  # Home folder of the old nas login (three dotfiles). The nas user and the
+  # nas_shares group stay: on the node they are the names of the shares'
+  # owners as seen from outside the fileserver container (ID 101000 is the
+  # container's 1000), so they are labels, not a login.
+  - /home/nas
+  # Installer images the repo doesn't use. vm-media.yml keeps the ones it
+  # needs (the Fedora CoreOS image and haos_version's image).
+  - /var/lib/vz/template/iso/Fedora-Server-dvd-x86_64-45-1.4.iso
+  - /var/lib/vz/template/iso/Fedora-SwayAtomic-Installer-45-1.4.x86_64.iso
+  - /var/lib/vz/template/iso/haos_generic-x86-64-18.4.img
+  # Old container templates. lxc-template.yml removes old builds of the
+  # current series (lxc_template_os) itself.
+  - /var/lib/vz/template/cache/debian-12-turnkey-fileserver_18.0-1_amd64.tar.gz
+  - /var/lib/vz/template/cache/debian-12-standard_12.7-1_amd64.tar.zst
+  # The same no-subscription repo was listed twice; proxmox-host.yml now
+  # writes Proxmox's own file name (proxmox.sources), so the old copy goes.
+  - /etc/apt/sources.list.d/pve-no-subscription.sources
+  # Commented-out one-line apt files left next to their .sources replacements.
+  - /etc/apt/sources.list.d/ceph.list
+  - /etc/apt/sources.list.d/pve-enterprise.list
