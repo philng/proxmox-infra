@@ -136,6 +136,39 @@
       ansible.builtin.hostname:
         name: "{{ fedora_hostname }}"
 
+    # The address comes from UniFi by DHCP (group_vars/all/fedora.yml). A VM
+    # built with a fixed address keeps it until this switches its connection
+    # over. The change is saved, not applied: it takes effect on the next
+    # restart (scripts/move-node-network.sh restarts the guests), so this
+    # run's connection isn't cut.
+    - name: Find the network connection with a fixed address
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          nmcli -t -f NAME,DEVICE connection show --active
+          | awk -F: -v dev={{ ansible_facts['default_ipv4']['interface'] | default('') | quote }} '$2 == dev {print $1; exit}'
+        executable: /bin/bash
+      register: fedora_nm_conn
+      changed_when: false
+      check_mode: false
+
+    - name: Read its IPv4 method
+      ansible.builtin.command:
+        argv: [nmcli, -g, ipv4.method, connection, show, "{{ fedora_nm_conn.stdout }}"]
+      register: fedora_nm_method
+      changed_when: false
+      check_mode: false
+      when: fedora_nm_conn.stdout | length > 0
+
+    - name: Get the address by DHCP from the next restart
+      ansible.builtin.command:
+        argv: [nmcli, connection, modify, "{{ fedora_nm_conn.stdout }}",
+               ipv4.method, auto, ipv4.addresses, "", ipv4.gateway, "", ipv4.dns, ""]
+      changed_when: true
+      when:
+        - fedora_nm_conn.stdout | length > 0
+        - fedora_nm_method.stdout | default('') | trim == 'manual'
+
     - name: Your login (password, sudo group, exact GitHub keys)
       ansible.builtin.import_tasks: ../tasks/admin-user.yml
 

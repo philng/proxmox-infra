@@ -2,11 +2,9 @@
 # also filters the node itself, so read the doc first.
 proxmox_firewall_enabled: false
 
-# Your home networks live in lan.yml (home_lan_cidrs). This is the first
-# one, the network the node is on, kept for older references.
-home_lan_cidr: "{{ home_lan_cidrs[0] }}"
-# Router / DNS the guests may still talk to on the home LAN.
-home_lan_gateway: 192.168.1.1
+# Your trusted networks live in lan.yml (home_lan_cidrs).
+# Router / DNS the guests may still talk to (lan.yml).
+home_lan_gateway: "{{ lan_gateway }}"
 
 # Per-guest inbound ports (from the home LAN only) and extra LAN hosts each
 # guest may reach. Everything else between guests, and from guests to the

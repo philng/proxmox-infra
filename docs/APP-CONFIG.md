@@ -50,20 +50,18 @@ backup (see Rolling back).
 To bring Cockpit back:
 `pct exec 100 -- systemctl unmask --now cockpit.socket`.
 
-## LAN-only file sharing
+## File sharing for your trusted network only
 
-Shares are only for the home LAN. `app-config.yml` refuses to push:
-- an `smb.conf` without `hosts allow`, or one that allows anything outside
-  `fileserver_allowed_clients` (`ansible/inventory/host_vars/fileserver/network.yml`:
-  your home networks from `group_vars/all/lan.yml`, plus the IPv6 prefixes on
-  the fileserver's LAN interface)
+Shares are only for your trusted network (`home_lan_cidrs` in
+`group_vars/all/lan.yml`). `app-config.yml` refuses to push an `smb.conf`
+without `hosts allow`, or one that allows anything outside
+`fileserver_allowed_clients` (`ansible/inventory/host_vars/fileserver/network.yml`).
 
-Every pull sets `hosts allow = <home LAN> 127.0.0.1 ::1` in the repo's
-`smb.conf`, so you'll see it in `git diff`. The fileserver's LAN IPv6
-prefixes are home-specific, so they never go into git: the push adds them to
-that line only in the copy it writes to the fileserver. Pushing also stops
-anything outside the LAN from connecting. The tailnet policy
-blocks SMB too (docs/NETWORK.md).
+Every pull sets `hosts allow = <trusted networks> 127.0.0.1 ::1` in the
+repo's `smb.conf`, so you'll see it in `git diff`. With
+`fileserver_allow_ipv6_lan: true` the push also adds the IPv6 prefixes on the
+fileserver's own interface (off: those belong to the server network). The
+tailnet policy blocks SMB too (docs/NETWORK.md).
 
 ## No printer or home-folder sharing
 

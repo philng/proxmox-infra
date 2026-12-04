@@ -197,7 +197,7 @@ backed up to Google Drive and restored from there ([docs/HAOS.md](docs/HAOS.md))
 
 **Fedora CoreOS** (`tofu/fedora.tf`, settings in
 `ansible/inventory/group_vars/all/fedora.yml`): VM 111, 4 cores, 8 GB RAM,
-64 GB disk on `local-lvm`, fixed MAC, static IP 192.168.1.22, set up by
+64 GB disk on `local-lvm`, fixed MAC, address from UniFi (reserved), set up by
 [machine-setup](https://github.com/philng/machine-setup)'s `coreos` profile
 (image `ghcr.io/philng/machine-setup-coreos:stable`):
 
@@ -226,7 +226,8 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
 `scripts/env-set.sh`), not hand edits.
 
 **Unavoidable manual steps**
-1. Install Proxmox VE, and set the node name and the LAN address.
+1. Install Proxmox VE, and set the node name and the LAN address
+   (`node_lan_address` in `ansible/inventory/group_vars/all/lan.yml`).
 2. Recreate the ZFS pools, or import them from the old disks. This repo never
    touches storage ([docs/SAFETY.md](docs/SAFETY.md)).
 3. Turn on Secrets Manager and create the machine account token in the
@@ -240,7 +241,7 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    machine-setup's private image, pasted when `setup-bitwarden.sh` asks;
    and what machine-setup itself leaves to you, once: run `claude` to sign
    in to Claude Code. After rebuilding the VM, forget its old SSH host key
-   first (`ssh-keygen -R 192.168.1.22`, and the same for
+   first (`ssh-keygen -R 192.168.50.22`, and the same for
    `fedora-coreos.<tailnet>.ts.net`). sideout-autoregister, if you use it: move it
    over with `scripts/move-sideout.sh`, or run its `./sideout setup` once
    for the Google and CourtReserve logins ([docs/SIDEOUT.md](docs/SIDEOUT.md)).
@@ -248,6 +249,9 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    it from the web vault (*Settings → Security → Keys → View API key*) when
    `setup-bitwarden.sh` asks, and type your master password whenever
    `scripts/vault-logins.sh` runs ([docs/BITWARDEN.md](docs/BITWARDEN.md#browser-logins-in-your-vault)).
+8. UniFi: the node's switch port on the server network, a DHCP reservation
+   for each guest's MAC (`scripts/hosts.sh` lists them), and each network's
+   DHCP DNS pointed at AdGuard ([docs/NETWORK.md](docs/NETWORK.md#networks-unifi-decides-the-server-follows)).
 
 **Then, in order**
 ```sh

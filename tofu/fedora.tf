@@ -9,7 +9,7 @@
 # Settings live in ansible/inventory/group_vars/all/fedora.yml.
 #
 # The disk is imported once from Fedora CoreOS's Proxmox VE image. CoreOS
-# reads its hostname, static address and the `core` user's SSH keys from the
+# reads its hostname, network (DHCP) and the `core` user's SSH keys from the
 # cloud-init drive. playbooks/fedora.yml does everything after that.
 
 locals {
@@ -87,15 +87,11 @@ resource "proxmox_virtual_environment_vm" "fedora" {
     datastore_id = var.vm_datastore
     interface    = "ide2"
 
+    # UniFi hands out the address (reserve fedora_mac there).
     ip_config {
       ipv4 {
-        address = "${local.fedora.fedora_ip}/${local.fedora.fedora_prefix}"
-        gateway = local.fedora.fedora_gateway
+        address = "dhcp"
       }
-    }
-
-    dns {
-      servers = local.fedora.fedora_nameservers
     }
 
     user_account {
@@ -111,7 +107,7 @@ resource "proxmox_virtual_environment_vm" "fedora" {
     bridge      = var.vm_bridge
     model       = "virtio"
     mac_address = local.fedora.fedora_mac
-    vlan_id     = lookup(var.guest_vlan_ids, "fedora", null)
+    vlan_id     = lookup(local.guest_vlans, "fedora", null)
     firewall    = true # lets the Proxmox firewall filter this NIC (docs/NETWORK.md)
   }
 

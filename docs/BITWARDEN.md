@@ -90,7 +90,7 @@ again after rotating a password.
 
 | Item | Username | URL | From |
 |---|---|---|---|
-| Proxmox web UI | `philng` (realm: Linux PAM) | `https://192.168.1.10:8006` | `user/philng/password` |
+| Proxmox web UI | `philng` (realm: Linux PAM) | `https://192.168.50.10:8006` | `user/philng/password` |
 | Home Assistant | `philng` | `http://homeassistant.local` | `haos/owner-password` |
 | AdGuard Home | `philng` | `http://adguard.home.arpa` | `adguard/admin-password` |
 

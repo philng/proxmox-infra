@@ -56,9 +56,9 @@ dns:
   - 8.8.8.8
   ipset: []
   local_ptr_upstreams:
-  - 192.168.1.1
+  - 192.168.50.1
   upstream_dns:
-  - '[/home.arpa/]192.168.1.1'
+  - '[/home.arpa/]192.168.50.1'
   - 1.1.1.2
   cache_optimistic_answer_ttl: 30s
   cache_optimistic_max_age: 12h

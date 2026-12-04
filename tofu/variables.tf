@@ -5,9 +5,19 @@ variable "node_name" {
 }
 
 variable "guest_vlan_ids" {
-  description = "VLAN tag per guest, e.g. { haos = 30 }. Unset = untagged (today's setup). Needs a VLAN-aware bridge (docs/NETWORK.md)."
+  description = "Extra VLAN tags per guest, on top of guest_vlans in ansible/inventory/group_vars/all/lan.yml (these win). Needs a VLAN-aware bridge (docs/NETWORK.md)."
   type        = map(number)
   default     = {}
+}
+
+locals {
+  # VLAN tag per guest: lan.yml's guest_vlans, then any TF_VAR_guest_vlan_ids.
+  # A guest that isn't listed is untagged.
+  lan_vars = yamldecode(file("${path.module}/../ansible/inventory/group_vars/all/lan.yml"))
+  guest_vlans = merge(
+    try(local.lan_vars.guest_vlans, null) == null ? {} : local.lan_vars.guest_vlans,
+    var.guest_vlan_ids,
+  )
 }
 
 variable "proxmox_ssh_address" {

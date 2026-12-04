@@ -57,9 +57,9 @@ resource "proxmox_virtual_environment_container" "adguard" {
   initialization {
     hostname = "adguard"
     ip_config {
+      # UniFi hands out the address (reserve this MAC there).
       ipv4 {
-        address = "192.168.1.211/24"
-        gateway = "192.168.1.1"
+        address = "dhcp"
       }
     }
   }
@@ -76,7 +76,7 @@ resource "proxmox_virtual_environment_container" "adguard" {
     mtu          = 0
     name         = "eth0"
     rate_limit   = 0
-    vlan_id      = 0
+    vlan_id      = lookup(local.guest_vlans, "adguard", 0)
   }
   operating_system {
     template_file_id = local.lxc_template_file_id
@@ -148,9 +148,9 @@ resource "proxmox_virtual_environment_container" "fileserver" {
   initialization {
     hostname = "fileserver"
     ip_config {
+      # UniFi hands out the address (reserve this MAC there).
       ipv4 {
-        address = "192.168.1.100/24"
-        gateway = "192.168.1.1"
+        address = "dhcp"
       }
     }
   }
@@ -172,7 +172,7 @@ resource "proxmox_virtual_environment_container" "fileserver" {
     mtu          = 0
     name         = "eth0"
     rate_limit   = 0
-    vlan_id      = 0
+    vlan_id      = lookup(local.guest_vlans, "fileserver", 0)
   }
   operating_system {
     template_file_id = local.lxc_template_file_id
