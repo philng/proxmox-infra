@@ -1,5 +1,8 @@
-# Static checks only. This workflow has no Proxmox credentials and never
-# runs plan or apply, so it cannot touch the live node.
+# Static checks only. This workflow has no Proxmox, guest or Bitwarden
+# credentials and never runs plan or apply, so it cannot touch the live node.
+#
+# It installs the toolchain the same way your Mac does (scripts/bootstrap.sh
+# and mise.toml), so a tool that's missing or broken there fails here first.
 name: checks
 
 on:
@@ -13,19 +16,26 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    env:
+      # mise downloads tofu, bws and bw from GitHub releases; the token
+      # only raises the API rate limit.
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: opentofu/setup-opentofu@v1
+      - uses: actions/cache@v4
         with:
-          tofu_version: 1.10.7
-          tofu_wrapper: false
+          path: |
+            ~/.local/share/mise
+            ~/.cache/pip
+            ~/.cache/pre-commit
+          key: tools-${{ runner.os }}-${{ hashFiles('mise.toml', 'ansible/requirements.*', '.pre-commit-config.yaml') }}
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: Bootstrap (same script as on your Mac)
+        run: scripts/bootstrap.sh --no-shell-hook --no-bitwarden
 
-      - name: Run pre-commit hooks
-        run: |
-          pip install pre-commit
-          pre-commit run --all-files --show-diff-on-failure
+      - name: Every tool the scripts need is there
+        run: mise exec -- scripts/doctor.sh --tools
+
+      - name: Run pre-commit hooks (lint, tofu validate, Ansible checks, guards)
+        run: mise exec -- pre-commit run --all-files --show-diff-on-failure

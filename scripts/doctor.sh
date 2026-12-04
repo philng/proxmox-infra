@@ -5,18 +5,22 @@
 #   scripts/doctor.sh           # everything
 #   scripts/doctor.sh --tofu    # only what tofu needs (adopt-guests.sh and
 #                               # apply.sh run this first)
+#   scripts/doctor.sh --tools   # only the tools (CI runs this after a
+#                               # fresh scripts/bootstrap.sh)
 #   scripts/doctor.sh --quiet   # print only problems
 #
 # Exits 1 if anything FAILs. WARN lines are worth fixing but don't block.
 set -uo pipefail
 
 only_tofu=0
+only_tools=0
 quiet=0
 for arg in "$@"; do
   case $arg in
     --tofu) only_tofu=1 ;;
+    --tools) only_tools=1 ;;
     --quiet) quiet=1 ;;
-    -h | --help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -57,6 +61,20 @@ if command -v tofu >/dev/null; then
 fi
 if ((!only_tofu)); then
   if command -v ansible-playbook >/dev/null; then ok "ansible-playbook"; else fail "ansible-playbook not found" "scripts/bootstrap.sh (it goes into .venv)"; fi
+fi
+if ((only_tools)); then
+  for t in ansible-galaxy pre-commit; do
+    if command -v "$t" >/dev/null; then ok "$t"; else fail "$t not found" "scripts/bootstrap.sh (it goes into .venv)"; fi
+  done
+  if [[ -d .ansible/collections/ansible_collections/community/proxmox && -d .ansible/collections/ansible_collections/bitwarden/secrets ]]; then
+    ok "Ansible collections (community.proxmox, bitwarden.secrets)"
+  else
+    fail "Ansible collections missing from .ansible/collections" "scripts/bootstrap.sh (mise run setup)"
+  fi
+  echo
+  if ((fails)); then echo "${r}$fails tool check(s) failed${n}"; exit 1; fi
+  echo "${g}All tools found${n}"
+  exit 0
 fi
 
 # --- .env and secrets ------------------------------------------------------

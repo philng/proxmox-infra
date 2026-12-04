@@ -1,6 +1,7 @@
 # Install once:  pip install pre-commit && pre-commit install
 # Run by hand:   pre-commit run --all-files
-# Needs `tofu` and `jq` on PATH. Nothing here talks to Proxmox.
+# Needs the repo's toolchain on PATH (scripts/bootstrap.sh): tofu, jq and
+# Ansible. Nothing here talks to Proxmox, a guest or Bitwarden.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
@@ -29,7 +30,7 @@ repos:
       - id: ansible-lint
         language_version: python3
         files: ^ansible/
-        args: [ansible/playbooks]
+        args: [ansible/playbooks, ansible/tests]
         pass_filenames: false
 
   - repo: local
@@ -52,6 +53,13 @@ repos:
         language: system
         entry: scripts/tofu-validate.sh
         files: ^tofu/
+        pass_filenames: false
+
+      - id: ansible-checks
+        name: ansible syntax, hosts, task lists and tests (offline)
+        language: system
+        entry: scripts/check-ansible.sh
+        files: ^(ansible/|scripts/check-ansible\.sh$)
         pass_filenames: false
 
       - id: storage-guards
