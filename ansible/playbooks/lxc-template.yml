@@ -36,7 +36,7 @@
       ansible.builtin.set_fact:
         lxc_template_wrong_arch: >-
           {{ lxc_template_links.stdout_lines | default([])
-             | select('search', '_[a-z0-9]+\\.tar') | reject('search', '_' ~ lxc_template_arch ~ '\\.tar')
+             | select('search', '_[a-z0-9]+[.]tar') | reject('search', '_' ~ lxc_template_arch ~ '[.]tar')
              | list | length > 0 }}
 
     # updates.yml sets lxc_template_refresh, so the stable name moves to the

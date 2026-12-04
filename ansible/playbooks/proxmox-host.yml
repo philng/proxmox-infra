@@ -77,7 +77,7 @@
       ansible.builtin.assert:
         that: >-
           node_leftovers_absent | default([])
-          | reject('match', '^/(home/[^/]+|var/lib/vz/template/(iso|cache)/[^/]+|etc/apt/sources\\.list\\.d/[^/]+)$')
+          | reject('match', '^/(home/[^/]+|var/lib/vz/template/(iso|cache)/[^/]+|etc/apt/sources[.]list[.]d/[^/]+)$')
           | list | length == 0
         fail_msg: >-
           node_leftovers_absent may only name a folder in /home, a file in
