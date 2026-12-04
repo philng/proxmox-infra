@@ -10,7 +10,7 @@
 [tools]
 opentofu = "1.10.7" # CI installs from this file too (scripts/bootstrap.sh)
 jq = "1.8.1"
-python = "3.12" # for Ansible and pre-commit, in .venv
+python = "3.13" # for Ansible and pre-commit, in .venv (ansible-core 2.22 needs 3.13+)
 "aqua:bitwarden/sdk-sm" = "1.0.0" # the bws CLI
 "aqua:bitwarden/clients" = "2026.11.1" # the bw CLI (your own vault, scripts/vault-logins.sh)
 

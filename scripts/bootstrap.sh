@@ -55,6 +55,16 @@ step "Installing pinned tools (mise.toml)"
 mise trust --quiet "$repo/mise.toml"
 mise install
 
+# .venv is tied to the Python it was made with. When mise.toml moves to a
+# new Python minor version, start .venv over (it only holds what the next
+# step installs); mise makes it again from the pinned Python.
+want_py="$(mise current python 2>/dev/null || true)"
+have_py="$(sed -n 's/^version[_a-z]* *= *//p' .venv/pyvenv.cfg 2>/dev/null | head -1 || true)"
+if [[ -n "$want_py" && -n "$have_py" && "${have_py%.*}" != "${want_py%.*}" ]]; then
+  step "Recreating .venv for Python $want_py (was $have_py)"
+  rm -rf .venv
+fi
+
 step "Installing Ansible, pre-commit and collections into the repo"
 mise run setup
 
