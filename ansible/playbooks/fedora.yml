@@ -69,11 +69,20 @@
           changed_when: true
           no_log: true
 
+        # An earlier run may have rebased already and stopped before the
+        # restart. rpm-ostree refuses to rebase to the same ref twice, so
+        # look at every deployment, not just the booted one.
+        - name: Is the image already waiting for a restart?
+          ansible.builtin.raw: rpm-ostree status
+          register: fedora_rpm_ostree_all
+          changed_when: false
+
         # --bypass-driver: stock CoreOS leaves updates to Zincati; the image
         # turns Zincati off and updates with rpm-ostree instead.
         - name: Rebase to {{ machine_setup_image }}
           ansible.builtin.raw: rpm-ostree rebase --bypass-driver 'ostree-unverified-registry:{{ machine_setup_image }}'
           changed_when: true
+          when: fedora_rpm_ostree_all.stdout is not search(machine_setup_image.split(':')[0] | regex_escape)
 
         # ansible.builtin.reboot needs Python, which stock CoreOS doesn't
         # have, so: schedule the restart, then wait for SSH to go and come back.
