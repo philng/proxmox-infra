@@ -255,7 +255,27 @@
           changed_when: false
           check_mode: false
 
+        # Tailscale keys the serve entry by the machine's full name, so after
+        # a rename the old entry stays and the new name has nothing behind it.
+        - name: Work out what Tailscale should serve
+          ansible.builtin.set_fact:
+            sideout_serve_key: "{{ fedora_hostname }}.{{ tailscale_tailnet }}:443"
+            sideout_serve_target: "http://127.0.0.1:{{ sideout_dashboard_port }}"
+            sideout_serve_web: "{{ (ts_serve.stdout | default('{}', true) | from_json).Web | default({}) }}"
+
+        - name: Check the serve entries
+          ansible.builtin.set_fact:
+            sideout_serve_stale: "{{ sideout_serve_web.keys() | reject('eq', sideout_serve_key) | list | length > 0 }}"
+            sideout_serve_proxy: >-
+              {{ sideout_serve_web[sideout_serve_key].Handlers['/'].Proxy
+                 if (sideout_serve_web[sideout_serve_key].Handlers['/'].Proxy is defined) else '' }}
+
+        - name: Drop a serve entry left under an old name
+          ansible.builtin.command: tailscale serve reset
+          when: sideout_serve_stale | bool
+          changed_when: true
+
         - name: Serve sideout's page on the tailnet (HTTPS, port 443)
-          ansible.builtin.command: tailscale serve --bg --https=443 http://127.0.0.1:{{ sideout_dashboard_port }}
-          when: ts_serve.stdout is not search('127\\.0\\.0\\.1:' ~ sideout_dashboard_port)
+          ansible.builtin.command: tailscale serve --bg --https=443 {{ sideout_serve_target }}
+          when: sideout_serve_stale | bool or sideout_serve_proxy != sideout_serve_target
           changed_when: true
