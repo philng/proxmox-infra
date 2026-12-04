@@ -5,7 +5,11 @@ signs you up for CourtReserve events. It runs as a rootless Podman container
 under your login on the Fedora CoreOS VM, from `~/Projects/sideout-autoregister`.
 
 `playbooks/fedora.yml` prepares the VM for it: your services keep running
-while you're logged out (`loginctl enable-linger`). Its settings and logins
+while you're logged out (`loginctl enable-linger`), and its page is served on
+your tailnet only (`tailscale serve`, never Funnel) at
+`https://fedora-coreos.<tailnet>.ts.net/`. sideout itself only lets in the
+Tailscale login named by `DASHBOARD_USERS` in its `.env` (set once by its
+`./sideout remote on`). Its settings and logins
 (`.env`, `data/`, two Podman secrets) are secrets, so they never go in this repo.
 
 ## Moving it from another machine
