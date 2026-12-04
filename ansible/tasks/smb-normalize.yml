@@ -90,3 +90,14 @@
   delegate_to: localhost
   become: false
   check_mode: false # edits the repo copy only; review with git diff
+
+# One newline at the end, as the repo's pre-commit hooks want (the pull and
+# the share removal above can leave blank lines there).
+- name: Trim blank lines at the end of the repo copy
+  ansible.builtin.replace:
+    path: "{{ app_dir }}/smb.conf"
+    regexp: '\n\s*\n\Z'
+    replace: "\n"
+  delegate_to: localhost
+  become: false
+  check_mode: false # edits the repo copy only; review with git diff
