@@ -6,10 +6,10 @@ with your GitHub keys stays on as the fallback for when Tailscale is down.
 
 | | Primary | Fallback |
 |---|---|---|
-| You | `ssh root@pve` (Tailscale SSH) | `ssh root@192.168.1.10` (GitHub key) |
+| You | `ssh root@pve` (Tailscale SSH) | `ssh root@192.168.50.10` (GitHub key) |
 | Ansible | default | `VIA_LAN=1 ansible-playbook ...` |
 | tofu | `pve.<tailnet>.ts.net` | set `PROXMOX_VE_ENDPOINT` and `TF_VAR_proxmox_ssh_address` to the LAN IP |
-| Web UI | `https://pve.<tailnet>.ts.net:8006` | `https://192.168.1.10:8006` |
+| Web UI | `https://pve.<tailnet>.ts.net:8006` | `https://192.168.50.10:8006` |
 
 Tailscale SSH only takes over port 22 on the Tailscale address. Regular sshd
 keeps listening on the LAN with key-only logins.
@@ -77,6 +77,6 @@ ansible-playbook playbooks/proxmox-host.yml          # from now on: Tailscale
 
 1. `ssh root@<LAN IP>` with a key you have on GitHub (or the extra list).
 2. Ansible: `VIA_LAN=1 ansible-playbook ...`
-3. tofu and the scripts: `scripts/setup-bitwarden.sh --node 192.168.1.10`
+3. tofu and the scripts: `scripts/setup-bitwarden.sh --node 192.168.50.10`
    (switch back with `--node pve.<tailnet>.ts.net`)
-4. Web UI: `https://192.168.1.10:8006`, root@pam with `pve/root-password`.
+4. Web UI: `https://192.168.50.10:8006`, root@pam with `pve/root-password`.

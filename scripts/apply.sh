@@ -42,7 +42,7 @@ if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
   PVE_SSH=$(sed -n 's/^PVE_SSH="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$repo/.env")
 fi
 [[ -n "${PVE_SSH:-}" && "$PVE_SSH" != *tail0000* ]] \
-  || { echo "Set PVE_SSH (e.g. root@192.168.1.10) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
+  || { echo "Set PVE_SSH (e.g. root@192.168.50.10) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
 export PVE_SSH
 
 CHECK_PLAN_CALLER=1 "$repo/scripts/check-plan.sh" "$@"

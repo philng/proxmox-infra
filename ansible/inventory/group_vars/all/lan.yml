@@ -1,10 +1,15 @@
-# Your home networks: the only networks allowed to use the file shares, the
-# Proxmox web UI over the LAN, and the guests' LAN ports. Include the network
-# the server is on AND the ones your computers are on (e.g. separate UniFi
-# networks). Never put Tailscale ranges here.
+# Home network settings.
 #
-# scripts/setup-bitwarden.sh adds the node's network and this computer's
-# network here when they're missing (it asks first). Commit the change.
+# The server's network: the node has a fixed address (node_lan_address), and
+# every guest gets its address from UniFi by DHCP (reserve each guest's MAC
+# there; scripts/hosts.sh lists them). scripts/move-node-network.sh moves a
+# running node to these values.
+node_lan_address: 192.168.50.10/24
+lan_gateway: 192.168.50.1
+
+# Your trusted networks: the only ones allowed to use the file shares (and,
+# once the Proxmox firewall is on, its web UI and the guests' LAN ports).
+# UniFi decides who can reach the server network at all; this is the
+# server's own second check. Never put Tailscale ranges here.
 home_lan_cidrs:
-  - 192.168.1.0/24
-  - 192.168.2.0/24
+  - 192.168.10.0/24

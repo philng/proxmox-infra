@@ -25,11 +25,10 @@ fedora_disk_gb: 64
 # Fixed, so UniFi can keep a reservation and a rebuild looks the same.
 fedora_mac: "BC:24:11:43:65:31"
 
-# Static address, from Proxmox's cloud-init drive. Pick one that's free on the LAN.
-fedora_ip: 192.168.1.22
-fedora_prefix: 24
-fedora_gateway: 192.168.1.1
-fedora_nameservers: [192.168.1.1]
+# The VM gets its address from UniFi by DHCP: reserve fedora_ip for
+# fedora_mac there. Ansible only uses it to reach the VM over the LAN
+# (VIA_LAN=1) before it's on Tailscale.
+fedora_ip: 192.168.50.22
 
 # Fedora CoreOS image for the first boot only (stable stream, Proxmox VE
 # build). It's switched to machine_setup_image straight away, which updates

@@ -1,13 +1,13 @@
-# Who may use the fileserver's shares. File sharing is LAN-only: Samba
-# (hosts allow) may only name these networks or
+# Who may use the fileserver's shares. File sharing is limited to your
+# trusted networks: Samba (hosts allow) may only name these networks or
 # hosts, and app-config.yml refuses to push a config that names anything
 # else (a wildcard, a Tailscale 100.x address, or no restriction at all).
 # The tailnet policy (tofu/tailscale.tf) also blocks SMB.
-# If you move the fileserver to a VLAN (docs/NETWORK.md), add that subnet.
-# By default: all your home networks (group_vars/all/lan.yml).
+# By default: your trusted networks (group_vars/all/lan.yml).
 fileserver_allowed_clients: "{{ home_lan_cidrs }}"
 
-# Also allow the IPv6 prefixes on the fileserver's own LAN interface (read
-# from the guest on every run, never Tailscale's). Macs often reach the
-# fileserver over IPv6, so without this they're refused.
-fileserver_allow_ipv6_lan: true
+# true also allows the IPv6 prefixes on the fileserver's own interface (read
+# from the guest on every run). Off: those are the server network's, not
+# your trusted network's. To let Macs in over IPv6, add your trusted
+# network's IPv6 prefix to home_lan_cidrs instead.
+fileserver_allow_ipv6_lan: false

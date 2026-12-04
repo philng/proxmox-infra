@@ -56,42 +56,51 @@ To turn it on:
    If something goes wrong, the physical console still works, and
    `pve-firewall stop` turns it off.
 
-## VLANs (Proxmox side ready; UniFi in its own project)
+## Networks (UniFi decides; the server follows)
 
-Each guest takes an optional VLAN tag from `guest_vlan_ids` (tofu). It's
-unset by default, so nothing changes until you set it:
+UniFi puts the node's switch port on the server network, untagged, and hands
+the guests their addresses. The repo only knows three things
+(`ansible/inventory/group_vars/all/lan.yml`):
 
-```hcl
-# tofu/terraform.tfvars
-guest_vlan_ids = { haos = 30, adguard = 30, fileserver = 30, fedora = 30 }
-```
+| Setting | Value | Used for |
+|---|---|---|
+| `node_lan_address` | `192.168.50.10/24` | The node's fixed address on vmbr0 |
+| `lan_gateway` | `192.168.50.1` | The node's gateway, and AdGuard's lookups for `home.arpa` |
+| `home_lan_cidrs` | `192.168.10.0/24` | Your trusted network: the only one Samba (and the firewall, once on) lets in |
 
-Before you set any tags, make `vmbr0` VLAN-aware on the node (*Node → System
-→ Network → vmbr0 → VLAN aware*, then *Apply Configuration*). This changes
-the host's network config, so it's done by hand, with console access ready.
-Keep the Proxmox node itself untagged on the home LAN, so losing the VLAN
-never locks you out of the web UI.
+Every guest gets its address from UniFi by DHCP. Their MACs are fixed in
+`tofu/`, so a reservation in UniFi keeps each address the same;
+`scripts/hosts.sh` lists the MACs and current addresses. Point each
+network's DHCP DNS server at AdGuard's reserved address.
 
-### What the UniFi project needs to match
+**Moving the server to another network.** Change `node_lan_address` and
+`lan_gateway`, merge, then run `scripts/move-node-network.sh --check` and
+`scripts/move-node-network.sh`. It moves the node, then you change the
+switch port in UniFi; once the node reaches the new gateway it restarts the
+guests so they pick up their new reservations. If the new gateway never
+answers, the node goes back to its old address by itself after 20 minutes.
+Don't run `scripts/apply.sh` between merging and the move: it would switch
+the containers to DHCP on the old network early.
+
+`guest_vlan_ids` (tofu) can still tag a guest's NIC, but nothing uses it:
+the whole port is on the server network.
+
+### What UniFi needs to match
 
 | Item | Value assumed here |
 |---|---|
-| Homelab VLAN ID | **30** (`guest_vlan_ids`) |
-| Home networks | `home_lan_cidrs` in `ansible/inventory/group_vars/all/lan.yml` (e.g. `192.168.1.0/24` with the node, `192.168.2.0/24` with your computers); `setup-bitwarden.sh` adds missing ones |
-| Switch port to the node | Trunk: native = home LAN, tagged = 30 |
-| Homelab → internet | Allow |
-| Homelab → home LAN | **Block**, except the rules below |
+| Switch port to the node | Untagged = server network (192.168.50.0/24) |
+| DHCP reservations | Each guest's MAC (`scripts/hosts.sh`) |
+| DNS | Each network's DHCP DNS = AdGuard's address; allow trusted → AdGuard 53 |
+| Server network → internet | Allow |
+| Trusted → server network | Allow 80 and 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445 (fileserver: SMB), 22, 8006 (Proxmox) |
 | HAOS → Lutron bridge | Allow TCP 23, 8081, 8083 to the bridge's IP |
-| HAOS ↔ home LAN discovery | mDNS (UDP 5353) reflector between home LAN and homelab, for HomeKit, Cast and other discovered devices |
-| Home LAN → homelab | Allow 80 and 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445 (fileserver: SMB), 22 |
-| Homelab → homelab | Block between clients if the UniFi zone supports it (the Proxmox firewall covers this anyway) |
-| DNS | If AdGuard is the home LAN's DNS, allow home LAN → AdGuard 53 |
+| HAOS ↔ trusted discovery | mDNS (UDP 5353) reflector, for HomeKit, Cast and other discovered devices |
 
-If any of these change in UniFi, update `firewall.yml` and `guest_vlan_ids`
-here to match.
+If any of these change in UniFi, update `lan.yml` and `firewall.yml` to match.
 
-**The fileserver is LAN-only.** SMB is reachable from the home LAN
-and nowhere else:
+**The fileserver is for your trusted network only.** SMB is reachable from
+`home_lan_cidrs` and nowhere else:
 - The tailnet policy grants no SMB/NFS ports, refuses them in
   `homelab_ports`, and its tests prove you can't reach 139, 445, 111 or
   2049 over Tailscale.
@@ -132,7 +141,7 @@ setup reads it:
    version; recent versions keep them with the Policy Engine settings).
 
 AdGuard sends `*.home.arpa` and reverse lookups for the LAN to the gateway
-(`[/home.arpa/]192.168.1.1` and private reverse DNS). `app-config.yml`
+(`[/home.arpa/]192.168.50.1` and private reverse DNS). `app-config.yml`
 enforces that on every push, from `ansible/inventory/group_vars/all/dns.yml`,
 so the names work whether a device asks AdGuard or the gateway. Run
 `scripts/hosts.sh` again after adding a guest or changing an address.
