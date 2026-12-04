@@ -221,7 +221,7 @@ if [[ -z "$endpoint" || "$endpoint" == *tail0000* ]]; then
     default="pve.$suffix"
   fi
   while :; do
-    read -r -p "Node address: LAN IP, or its Tailscale name once joined [${default:-e.g. 192.168.50.10}]: " host </dev/tty
+    read -r -p "Node address: LAN IP, or its Tailscale name once joined [${default:-e.g. 192.168.1.200}]: " host </dev/tty
     host=${host:-$default}
     host=$(endpoint_host "$host") # accept a pasted URL too
     node_ok "$host" && break

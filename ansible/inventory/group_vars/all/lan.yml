@@ -1,10 +1,12 @@
 # Home network settings.
 #
-# The server's network: the node has a fixed address (node_lan_address), and
-# every guest gets its address from UniFi by DHCP (reserve each guest's MAC
-# there; scripts/hosts.sh lists them). scripts/move-node-network.sh moves a
-# running node to these values.
-node_lan_address: 192.168.50.10/24
+# The Proxmox node stays on the home LAN with its own fixed address (set at
+# install; ansible/inventory/hosts.yml has it as pve_lan). The guests sit on
+# VLANs (guest_vlans below) and get their addresses from UniFi by DHCP:
+# reserve each guest's MAC there (scripts/hosts.sh lists them).
+
+# The guests' gateway: the router on their VLAN. AdGuard also sends
+# home.arpa and reverse lookups here.
 lan_gateway: 192.168.50.1
 
 # VLAN tag on each guest's network card (the node's bridge is VLAN-aware).

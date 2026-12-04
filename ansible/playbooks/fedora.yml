@@ -139,7 +139,7 @@
     # The address comes from UniFi by DHCP (group_vars/all/fedora.yml). A VM
     # built with a fixed address keeps it until this switches its connection
     # over. The change is saved, not applied: it takes effect on the next
-    # restart (scripts/move-node-network.sh restarts the guests), so this
+    # restart (e.g. `qm reboot <vmid>` on the node), so this
     # run's connection isn't cut.
     - name: Find the network connection with a fixed address
       ansible.builtin.shell:

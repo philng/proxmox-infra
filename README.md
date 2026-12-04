@@ -226,8 +226,7 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
 `scripts/env-set.sh`), not hand edits.
 
 **Unavoidable manual steps**
-1. Install Proxmox VE, and set the node name and the LAN address
-   (`node_lan_address` in `ansible/inventory/group_vars/all/lan.yml`).
+1. Install Proxmox VE, and set the node name and the LAN address.
 2. Recreate the ZFS pools, or import them from the old disks. This repo never
    touches storage ([docs/SAFETY.md](docs/SAFETY.md)).
 3. Turn on Secrets Manager and create the machine account token in the
@@ -249,7 +248,7 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    it from the web vault (*Settings → Security → Keys → View API key*) when
    `setup-bitwarden.sh` asks, and type your master password whenever
    `scripts/vault-logins.sh` runs ([docs/BITWARDEN.md](docs/BITWARDEN.md#browser-logins-in-your-vault)).
-8. UniFi: the node's switch port on the server network, a DHCP reservation
+8. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
    for each guest's MAC (`scripts/hosts.sh` lists them), and each network's
    DHCP DNS pointed at AdGuard ([docs/NETWORK.md](docs/NETWORK.md#networks-unifi-decides-the-server-follows)).
 

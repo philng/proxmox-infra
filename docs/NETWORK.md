@@ -58,38 +58,27 @@ To turn it on:
 
 ## Networks (UniFi decides; the server follows)
 
-UniFi puts the node's switch port on the server network, untagged, and hands
-the guests their addresses. The repo only knows three things
-(`ansible/inventory/group_vars/all/lan.yml`):
+The Proxmox node stays on the home LAN (untagged) at its fixed address. Its
+bridge, vmbr0, is VLAN-aware, and each guest's network card is tagged onto a
+VLAN that UniFi defines. The repo knows (`ansible/inventory/group_vars/all/lan.yml`):
 
 | Setting | Value | Used for |
 |---|---|---|
-| `node_lan_address` | `192.168.50.10/24` | The node's fixed address on vmbr0 |
-| `lan_gateway` | `192.168.50.1` | The node's gateway, and AdGuard's lookups for `home.arpa` |
+| `lan_gateway` | `192.168.50.1` | The guests' router, and AdGuard's lookups for `home.arpa` |
+| `guest_vlans` | fileserver, AdGuard, Fedora: 50; Home Assistant: 20 | Each guest's VLAN tag (tofu reads it) |
 | `home_lan_cidrs` | `192.168.10.0/24` | Your trusted network: the only one Samba (and the firewall, once on) lets in |
 
 Every guest gets its address from UniFi by DHCP. Their MACs are fixed in
 `tofu/`, so a reservation in UniFi keeps each address the same;
 `scripts/hosts.sh` lists the MACs and current addresses. Point each
-network's DHCP DNS server at AdGuard's reserved address.
-
-**Moving the server to another network.** Change `node_lan_address` and
-`lan_gateway`, merge, then run `scripts/move-node-network.sh --check` and
-`scripts/move-node-network.sh`. It moves the node, then you change the
-switch port in UniFi; once the node reaches the new gateway it restarts the
-guests so they pick up their new reservations. If the new gateway never
-answers, the node goes back to its old address by itself after 20 minutes.
-Don't run `scripts/apply.sh` between merging and the move: it would switch
-the containers to DHCP on the old network early.
-
-Each guest's VLAN tag is `guest_vlans` in `lan.yml` (fileserver, AdGuard and
-Fedora on 50, Home Assistant on 20); tofu reads it, and vmbr0 is VLAN-aware.
+network's DHCP DNS server at AdGuard's reserved address. A guest whose
+address changes picks up the new one when it restarts.
 
 ### What UniFi needs to match
 
 | Item | Value assumed here |
 |---|---|
-| Switch port to the node | Untagged = server network (192.168.50.0/24) |
+| Switch port to the node | Untagged = home LAN (the node), tagged = 50 and 20 (the guests) |
 | DHCP reservations | Each guest's MAC (`scripts/hosts.sh`) |
 | DNS | Each network's DHCP DNS = AdGuard's address; allow trusted → AdGuard 53 |
 | Server network → internet | Allow |
