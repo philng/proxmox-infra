@@ -7,7 +7,7 @@
 #   ansible-playbook playbooks/updates.yml
 #
 # Limit it with --limit, e.g. --limit adguard. Only hosts in hosts.yml are
-# touched (hermesagent isn't). Nothing reboots: hosts that need one are
+# touched. Nothing reboots: hosts that need one are
 # listed at the end. Proxmox upgrades can bring a new kernel. Nothing here
 # touches the ZFS pools.
 

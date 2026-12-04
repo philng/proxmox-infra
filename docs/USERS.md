@@ -10,7 +10,7 @@
 - the AdGuard dashboard login name
 - Samba on the fileserver, if it's in `host_vars/fileserver/samba.yml`
 
-Not covered: machines that aren't in the inventory, such as hermesagent.
+Not covered: machines that aren't in the inventory.
 Home Assistant has its own accounts, made by `playbooks/haos.yml` with the
 same username ([docs/HAOS.md](HAOS.md)).
 

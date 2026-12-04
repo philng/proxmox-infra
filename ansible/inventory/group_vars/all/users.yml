@@ -5,7 +5,7 @@
 #   ansible-playbook playbooks/users.yml            # make/update the login
 #   ansible-playbook playbooks/users.yml -l adguard # one machine
 #
-# Not covered: anything not in inventory/hosts.yml (e.g. hermesagent). Home
+# Not covered: anything not in inventory/hosts.yml. Home
 # Assistant has its own accounts (playbooks/haos.yml, same username).
 admin_user: philng
 

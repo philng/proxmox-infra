@@ -307,7 +307,6 @@ the Fedora VM, its unattended install and its machine-setup run.
   access ([docs/NETWORK.md](docs/NETWORK.md)).
 - **Home Assistant's own setup.** The VM is defined; its config comes back
   from its Google Drive backups ([docs/HAOS.md](docs/HAOS.md)).
-- **hermesagent.** On hold and not managed here.
 - **UniFi.** Its DHCP reservations and DNS records are entered by hand from
   `dns/hosts.json`.
 

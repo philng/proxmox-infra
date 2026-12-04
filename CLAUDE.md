@@ -17,8 +17,7 @@ Standing rules for anyone (person or agent) changing this repo.
   `scripts/dry-run.sh` (read-only, fine unattended), then `scripts/apply.sh`
   or a real playbook run only after Philip says yes to that change. New
   things are tried on a throwaway guest on `local-lvm`, never on 100, 101,
-  102 or 110. See docs/TESTING.md.
-- **Leave hermesagent (CT 102) alone.** It isn't in the inventory.
+  110 or 111. See docs/TESTING.md.
 - **Secrets stay in Bitwarden.** Never commit them, and never print them in
   logs or docs.
 - **Write as if the repo were public.** Home-specific details (tailnet name,
