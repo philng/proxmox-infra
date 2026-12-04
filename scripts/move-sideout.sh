@@ -33,9 +33,11 @@ on() { local h=$1; shift; ssh "${ssh_opts[@]}" "$h" "$@"; }
 step "Checking both machines"
 on "$src" "test -f ~/$dir/sideout" || { echo "No ~/$dir on $src" >&2; exit 1; }
 on "$dst" "command -v podman >/dev/null" || { echo "No podman on $dst" >&2; exit 1; }
-# Same home path on both, so the service file's paths stay right.
+# Same home folder on both, so the service file's paths stay right. Compared
+# after resolving links: on Fedora CoreOS /home is a link to /var/home.
 # shellcheck disable=SC2016  # $HOME of the remote user
-[[ "$(on "$src" 'echo $HOME')" == "$(on "$dst" 'echo $HOME')" ]] ||
+src_home=$(on "$src" 'echo $HOME')
+on "$dst" "[ \"\$(readlink -f $src_home)\" = \"\$(readlink -f \$HOME)\" ]" ||
   { echo "Home folders differ between $src and $dst; use the same user name." >&2; exit 1; }
 
 step "Stopping the watcher on $src"
