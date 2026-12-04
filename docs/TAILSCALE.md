@@ -63,7 +63,7 @@ ansible-playbook playbooks/proxmox-host.yml          # from now on: Tailscale
 
 - **The Proxmox node**: installed with Tailscale's official script and
   joined with `--ssh`.
-- **The Fedora VM**: Tailscale comes with machine-setup's image;
+- **The Fedora CoreOS VM**: Tailscale comes with machine-setup's image;
   `playbooks/fedora.yml` (and `tailscale.yml`) joins it with `--ssh`.
 - **LXCs**: Tailscale needs `/dev/net/tun`. The playbook adds it on the node
   with `pct set <vmid> --devN /dev/net/tun` and restarts the container once

@@ -1,17 +1,20 @@
-# Fedora server VM. Single source of truth: tofu/fedora.tf reads this file
-# too, and so do playbooks/vm-media.yml (installer + kickstart) and
+# Fedora CoreOS VM. Single source of truth: tofu/fedora.tf reads this file
+# too, and so do playbooks/vm-media.yml (the CoreOS image) and
 # playbooks/fedora.yml (machine-setup).
 #
 # How it's built, with nothing typed by hand:
-#   1. vm-media.yml puts Fedora's network installer and a small kickstart
-#      image (volume label OEMDRV, which the installer reads by itself from
-#      any disk) in the node's `local` ISO storage.
-#   2. scripts/apply.sh creates the VM with both attached. It boots the
-#      installer, which installs fedora_image (your machine-setup server
-#      image) straight from the registry, makes your login with your GitHub
-#      SSH keys, and reboots into it.
-#   3. playbooks/fedora.yml sets your password, joins Tailscale, then runs
-#      machine-setup's bootstrap.sh in the VM, as machine-setup expects.
+#   1. vm-media.yml puts Fedora CoreOS's Proxmox VE image (checked against
+#      the stream's SHA-256) in the node's `local` storage, and writes your
+#      GitHub SSH keys to .generated/ for tofu.
+#   2. scripts/apply.sh creates the VM from that image on local-lvm, with a
+#      Proxmox cloud-init drive: CoreOS (Afterburn) takes the hostname,
+#      static address and SSH keys for its `core` user from it.
+#   3. playbooks/fedora.yml switches it to machine-setup's CoreOS image
+#      (machine_setup_image, private on GHCR: the read token is
+#      machine-setup/ghcr-token in Bitwarden), restarts it, then makes your
+#      login, joins Tailscale and runs machine-setup's
+#      bootstrap.sh --profile coreos as you. machine-setup keeps it up to
+#      date from then on (it pulls itself every 30 minutes).
 
 fedora_vm_id: 111
 fedora_hostname: fedora
@@ -21,38 +24,26 @@ fedora_disk_gb: 64
 # Fixed, so UniFi can keep a reservation and a rebuild looks the same.
 fedora_mac: "BC:24:11:43:65:31"
 
-# Static address, set by the installer. Pick one that's free on the LAN.
+# Static address, from Proxmox's cloud-init drive. Pick one that's free on the LAN.
 fedora_ip: 192.168.1.22
-fedora_netmask: 255.255.255.0
+fedora_prefix: 24
 fedora_gateway: 192.168.1.1
 fedora_nameservers: [192.168.1.1]
-fedora_timezone: America/Los_Angeles
 
-# What the installer puts on the disk: machine-setup's server image
-# (github.com/philng/machine-setup, bootc/). bootstrap.sh then sees the
-# machine is already on it and skips its own rebase-and-restart step.
-fedora_image: ghcr.io/philng/machine-setup-sway:server
+# Fedora CoreOS image for the first boot only (stable stream, Proxmox VE
+# build). It's switched to machine_setup_image straight away, which updates
+# itself, so there's no need to refresh this file for an existing VM.
+coreos_stream: stable
+coreos_image_storage: local
+coreos_image_dir: /var/lib/vz/template/iso
+# .img so Proxmox accepts it for import (like the HAOS image).
+coreos_image: fedora-coreos-proxmoxve.img
 
-# Installer ISO. "latest" picks the newest Fedora release at download time;
-# it's only used to run the installer, so it needn't match the image's
-# release. Downloaded once (checked against Fedora's CHECKSUM file) and kept
-# under a stable name that tofu attaches.
-fedora_installer_release: latest
-fedora_installer_mirror: https://download.fedoraproject.org/pub/fedora/linux/releases
-fedora_iso_storage: local
-fedora_iso_dir: /var/lib/vz/template/iso
-fedora_installer_iso: fedora-netinst.iso
-# The kickstart image (ISO 9660, labelled OEMDRV). tofu imports it as a small
-# second disk; .img so Proxmox accepts it for import.
-fedora_kickstart_image: fedora-kickstart.img
-
-# machine-setup, run in the VM as your login (playbooks/fedora.yml).
+# machine-setup (github.com/philng/machine-setup, its "coreos" profile).
+machine_setup_image: ghcr.io/philng/machine-setup-coreos:stable
 machine_setup_repo: https://github.com/philng/machine-setup.git
 machine_setup_version: main
-# bootstrap.sh's own options. The server profile with no --gui/--headless
-# gets Sway with VNC over Tailscale (machine-setup's default for a server
-# with a desktop). Add "--headless" for no desktop apps.
-machine_setup_args: ["--profile", "server"]
+machine_setup_args: ["--profile", "coreos"]
 # machine-setup's vars/local.yml in the VM (it normally asks for these).
 machine_setup_local_vars:
   github_user: "{{ admin_user_github_keys }}"

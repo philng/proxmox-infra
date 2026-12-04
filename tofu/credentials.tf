@@ -245,6 +245,11 @@ resource "local_file" "ansible_bitwarden_ids" {
             home_location = lookup(local.bw_secret_ids, "haos/home-location", null)
           }
 
+          # Saved by scripts/setup-bitwarden.sh (playbooks/fedora.yml).
+          machine_setup = {
+            ghcr_token = lookup(local.bw_secret_ids, "machine-setup/ghcr-token", null)
+          }
+
           samba = {
             for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }
           }

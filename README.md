@@ -1,9 +1,9 @@
 # proxmox-infra
 
 Infrastructure for my Proxmox homelab: the node and its guests
-(fileserver, AdGuard, Home Assistant OS, a Fedora server). The goal is to
+(fileserver, AdGuard, Home Assistant OS, a Fedora CoreOS VM). The goal is to
 rebuild an almost identical setup with minimal manual work: see
-[Rebuilding from scratch](#rebuilding-from-scratch). App config for the Fedora server lives
+[Rebuilding from scratch](#rebuilding-from-scratch). App config for the Fedora CoreOS VM lives
 in its own repo ([machine-setup](https://github.com/philng/machine-setup)); this
 repo builds the *machine* and runs machine-setup in it.
 
@@ -166,7 +166,7 @@ containers. Everything else (all packages, AdGuard Home, the container
 template) updates when you run `playbooks/updates.yml`, which never
 reboots and lists what needs one. See [docs/UPDATES.md](docs/UPDATES.md).
 
-## VMs: Home Assistant OS and Fedora
+## VMs: Home Assistant OS and Fedora CoreOS
 
 Both are defined in code and off until you say yes: `scripts/bootstrap.sh`
 (through `setup-bitwarden.sh`) asks once whether to create each and saves the
@@ -177,7 +177,7 @@ later with `scripts/env-set.sh`). Then:
 scripts/token-role.sh guests                              # the read-only token can't create VMs
 cd ansible && VIA_LAN=1 ansible-playbook playbooks/vm-media.yml   # media for the VMs you turned on
 cd .. && scripts/apply.sh                                 # creates the VMs
-cd ansible && VIA_LAN=1 ansible-playbook playbooks/fedora.yml     # finishes Fedora
+cd ansible && VIA_LAN=1 ansible-playbook playbooks/fedora.yml     # finishes Fedora CoreOS
 VIA_LAN=1 ansible-playbook playbooks/haos.yml                     # Home Assistant onboarding
 ```
 
@@ -192,27 +192,25 @@ onboarding through Home Assistant's API: the owner account (password
 off, and any extra accounts. Home Assistant's own config isn't in code: it's
 backed up to Google Drive and restored from there ([docs/HAOS.md](docs/HAOS.md)).
 
-**Fedora server** (`tofu/fedora.tf`, settings in
+**Fedora CoreOS** (`tofu/fedora.tf`, settings in
 `ansible/inventory/group_vars/all/fedora.yml`): VM 111, 4 cores, 8 GB RAM,
-64 GB disk on `local-lvm`, fixed MAC, static IP 192.168.1.22. It's installed unattended
-with [machine-setup](https://github.com/philng/machine-setup)'s server image
-(`ghcr.io/philng/machine-setup-sway:server`):
+64 GB disk on `local-lvm`, fixed MAC, static IP 192.168.1.22, set up by
+[machine-setup](https://github.com/philng/machine-setup)'s `coreos` profile
+(image `ghcr.io/philng/machine-setup-coreos:stable`):
 
-1. `vm-media.yml` downloads Fedora's network installer (checked against
-   Fedora's CHECKSUM file) and builds a small kickstart image labelled
-   `OEMDRV`, which tofu attaches as a second 1 GB disk and the installer
-   reads on its own. The kickstart installs the
-   image straight from the registry, makes your login with your GitHub SSH
-   keys, and holds no passwords.
-2. `apply.sh` creates the VM. It boots the installer, installs (10 to 20
-   minutes) and restarts into the disk.
-3. `fedora.yml` waits for it, sets your password from Bitwarden, joins
-   Tailscale, then clones machine-setup and runs its `bootstrap.sh
-   --profile server` as you, which is how machine-setup expects to be run.
-   Because the VM already runs machine-setup's image, bootstrap.sh skips its
-   image switch and goes straight to the per-user setup (zsh, dotfiles, mise,
-   Claude Code, your SSH keys, Sway with VNC over Tailscale). For no desktop,
-   add `--headless` to `machine_setup_args` in `fedora.yml`'s settings.
+1. `vm-media.yml` downloads Fedora CoreOS's Proxmox VE image (stable
+   stream, checked against its SHA-256) to `local`, and writes your GitHub
+   SSH keys to `.generated/` for tofu.
+2. `apply.sh` creates the VM from that image, with a cloud-init drive that
+   CoreOS reads for its hostname, static address and the `core` user's SSH
+   keys. Nothing secret goes on the node.
+3. `fedora.yml` switches it to machine-setup's image (the GHCR read token is
+   `machine-setup/ghcr-token` in Bitwarden, asked by `setup-bitwarden.sh`)
+   and restarts it, then makes your login, joins Tailscale, clones
+   machine-setup and runs its `bootstrap.sh --profile coreos` as you. From
+   then on machine-setup keeps it current on its own: image updates with a
+   4am restart, and it pulls and re-applies itself every 30 minutes.
+   Containers go in machine-setup's `containers` list.
 
 Re-running `fedora.yml` pulls machine-setup and runs bootstrap.sh again,
 which changes nothing when nothing changed.
@@ -235,10 +233,11 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
 5. Home Assistant: the Google Drive backup setup, once, and its Tailscale
    add-on ([docs/HAOS.md](docs/HAOS.md)). Onboarding is automated
    (`playbooks/haos.yml`); restoring a backup instead is a few clicks.
-6. Fedora: what machine-setup itself leaves to you, once: run `claude` to
-   sign in to Claude Code, and in the desktop (VNC over Tailscale) install
-   IntelliJ from JetBrains Toolbox. After rebuilding the VM, forget its old
-   SSH host key first (`ssh-keygen -R 192.168.1.22`, and the same for
+6. Fedora CoreOS: a GitHub token with only `read:packages` for
+   machine-setup's private image, pasted when `setup-bitwarden.sh` asks;
+   and what machine-setup itself leaves to you, once: run `claude` to sign
+   in to Claude Code. After rebuilding the VM, forget its old SSH host key
+   first (`ssh-keygen -R 192.168.1.22`, and the same for
    `fedora.<tailnet>.ts.net`).
 7. Bitwarden personal API key, for the browser logins in your vault: copy
    it from the web vault (*Settings → Security → Keys → View API key*) when
@@ -252,7 +251,7 @@ scripts/doctor.sh                    # read-only check, prints fixes
 scripts/token-role.sh guests         # let tofu create guests (no storage rights)
 cd ansible
 VIA_LAN=1 ansible-playbook playbooks/lxc-template.yml   # Debian template for the containers
-VIA_LAN=1 ansible-playbook playbooks/vm-media.yml       # HAOS image, Fedora installer + kickstart
+VIA_LAN=1 ansible-playbook playbooks/vm-media.yml       # HAOS and Fedora CoreOS images
 cd ..
 scripts/apply.sh                     # secrets, tailnet policy, MagicDNS, creates the guests and VMs
 cd ansible
@@ -262,7 +261,7 @@ VIA_LAN=1 ansible-playbook playbooks/users.yml          # your login everywhere
 VIA_LAN=1 ansible-playbook playbooks/tailscale.yml      # join the tailnet
 VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, NFS, AdGuard configs
-VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora: login, Tailscale, machine-setup
+VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora CoreOS: image, login, Tailscale, machine-setup
 VIA_LAN=1 ansible-playbook playbooks/haos.yml           # Home Assistant: onboarding, accounts
 cd ..
 scripts/vault-logins.sh              # browser logins into your Bitwarden vault (Homelab folder)

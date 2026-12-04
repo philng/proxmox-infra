@@ -63,14 +63,15 @@
 
     # VMs are reached over SSH, so before root SSH goes, prove that
     # admin_user can log in with a key from your ssh-agent and use sudo, and
-    # that Ansible itself logs in as admin_user (ansible_user in hosts.yml).
+    # that Ansible itself doesn't log in as root (ansible_user in hosts.yml).
     # LXCs don't need this: Ansible reaches them through the node (pct).
     - name: Check that you can get in as admin_user first
       when: disable_root_ssh | bool and 'vms' in group_names
       block:
-        - name: Ansible must log in as admin_user, not root
+        # admin_user, or a login of the VM's own such as CoreOS's `core`.
+        - name: Ansible must not log in as root
           ansible.builtin.assert:
-            that: (ansible_user | default('root')) == admin_user
+            that: (ansible_user | default('root')) != 'root'
             fail_msg: >-
               Set ansible_user: {{ admin_user }} for {{ inventory_hostname }} in
               inventory/hosts.yml (and pass --ask-become-pass or set
