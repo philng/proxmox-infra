@@ -1,0 +1,8 @@
+# Samba users on fileserver. app-config.yml makes sure each
+# one exists; a new user gets a password that OpenTofu generates into
+# Bitwarden as samba/<name>/password (run scripts/apply.sh first).
+# Users already in Samba keep their current password.
+samba_users:
+- philng
+samba_users_absent:
+- nas
