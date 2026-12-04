@@ -36,15 +36,16 @@
       become: false
 
     - name: Which image is it running?
-      ansible.builtin.raw: rpm-ostree status --booted --json
+      ansible.builtin.raw: rpm-ostree status --booted
       register: fedora_rpm_ostree
       changed_when: false
 
+    # Only the booted deployment is listed, so the image name appearing at
+    # all means it's running. (raw output can carry extra lines, such as
+    # "Shared connection ... closed", so nothing is parsed.)
     - name: Read it
       ansible.builtin.set_fact:
-        fedora_on_image: >-
-          {{ (fedora_rpm_ostree.stdout | from_json).deployments[0]['container-image-reference'] | default('')
-             is search(machine_setup_image.split(':')[0] | regex_escape) }}
+        fedora_on_image: "{{ fedora_rpm_ostree.stdout is search(machine_setup_image.split(':')[0] | regex_escape) }}"
 
     - name: Switch to machine-setup's CoreOS image
       when: not fedora_on_image
