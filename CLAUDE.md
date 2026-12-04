@@ -21,3 +21,5 @@ Standing rules for anyone (person or agent) changing this repo.
 - **Leave hermesagent (CT 102) alone.** It isn't in the inventory.
 - **Secrets stay in Bitwarden.** Never commit them, and never print them in
   logs or docs.
+- **Write as if the repo were public.** Home-specific details (tailnet name,
+  device MACs and the like) go in `.env` or git-ignored files, not git.

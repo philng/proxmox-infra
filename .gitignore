@@ -37,5 +37,8 @@ ansible/inventory/group_vars/all/bitwarden_ids.yml
 __pycache__/
 *.pyc
 
+# Written by scripts/hosts.sh (your devices' IPs and MACs; rebuilt any time)
+dns/hosts.json
+
 # Written by playbooks/vm-media.yml (your GitHub SSH keys, for tofu)
 .generated/

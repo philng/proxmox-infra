@@ -115,7 +115,9 @@ scripts/hosts.sh     # read-only: prints the table and writes dns/hosts.json
 It asks the Proxmox API for the node and every guest and records the name,
 FQDN, IP, MAC, VMID and where the IP came from (`static` in Proxmox, `dhcp`
 for what a running guest has now, `agent` for a VM's guest agent, `none`
-for a stopped guest). Commit `dns/hosts.json`; the UniFi setup reads it:
+for a stopped guest). `dns/hosts.json` stays out of git (it lists your
+devices' addresses); run the script again whenever you need it. The UniFi
+setup reads it:
 
 1. **Domain:** set the Domain Name to `home.arpa` on every home network
    (Settings > Networks > each network, the ones in

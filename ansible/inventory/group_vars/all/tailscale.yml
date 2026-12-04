@@ -3,6 +3,12 @@
 tailscale_tags: ["tag:homelab"]
 tailscale_ssh: true
 # Your tailnet's MagicDNS suffix, e.g. tail1234.ts.net (admin console > DNS).
-tailscale_tailnet: tail0000.ts.net
+# Kept out of git: TAILSCALE_TAILNET in .env, which scripts/setup-bitwarden.sh
+# fills in from the Tailscale app (or scripts/env-set.sh TAILSCALE_TAILNET ...).
+# .env comes first, then the environment (vm_env_text is .env, group_vars/all/vms.yml).
+tailscale_tailnet: >-
+  {{ (vm_env_text | regex_search('^TAILSCALE_TAILNET="?([A-Za-z0-9.-]+)', '\1', multiline=True) | default([''], true) | first)
+     or lookup('ansible.builtin.env', 'TAILSCALE_TAILNET')
+     or 'tail0000.ts.net' }}
 # Restart an LXC once after giving it /dev/net/tun (Tailscale needs it).
 tailscale_allow_lxc_restart: true
