@@ -19,7 +19,7 @@ pools, datasets, disks or Proxmox storage entries. See
 ```
 scripts/   setup, safety checks (plan check, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
-docs/      SAFETY.md, APP-CONFIG.md (Samba, NFS, AdGuard configs), USERS.md (your login)
+docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, NFS, AdGuard configs), USERS.md (your login)
 ```
 
 ## Tools
@@ -123,8 +123,11 @@ The key rules (the script enforces both):
 
 ## Everyday use
 
+Preview first, apply second ([docs/TESTING.md](docs/TESTING.md)):
+
 ```sh
 source scripts/load-secrets.sh              # Bitwarden -> env
+scripts/dry-run.sh                          # tofu plan + playbooks --check, changes nothing
 scripts/apply.sh                            # plan check, confirm, apply
 
 cd ansible

@@ -13,6 +13,11 @@ Standing rules for anyone (person or agent) changing this repo.
 - **Remove leftovers once verified.** When something is confirmed unused
   (a retired user, its password, an old folder), the repo removes it rather
   than keeping it around.
+- **Dry run first; apply only with a yes.** CI's static checks, then
+  `scripts/dry-run.sh` (read-only, fine unattended), then `scripts/apply.sh`
+  or a real playbook run only after Philip says yes to that change. New
+  things are tried on a throwaway guest on `local-lvm`, never on 100, 101,
+  102 or 110. See docs/TESTING.md.
 - **Leave hermesagent (CT 102) alone.** It isn't in the inventory.
 - **Secrets stay in Bitwarden.** Never commit them, and never print them in
   logs or docs.
