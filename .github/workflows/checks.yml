@@ -31,6 +31,14 @@ jobs:
             ~/.cache/pre-commit
           key: tools-${{ runner.os }}-${{ hashFiles('mise.toml', 'ansible/requirements.*', '.pre-commit-config.yaml') }}
 
+      # A known-good mise, the version your Mac runs. 2026.11.15 can't fetch
+      # sigstore's trust root on macOS runners, so no tool installed.
+      # Raise it here (and with `mise self-update` on the Mac) together.
+      - name: Install mise (pinned)
+        env:
+          MISE_VERSION: v2026.11.14
+        run: curl -fsSL https://mise.run | sh
+
       - name: Bootstrap (same script as on your Mac)
         run: scripts/bootstrap.sh --no-shell-hook --no-bitwarden
 

@@ -23,6 +23,14 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # A known-good mise, the version your Mac runs. 2026.11.15 can't fetch
+      # sigstore's trust root on macOS runners, so no tool installed.
+      # Raise it here (and with `mise self-update` on the Mac) together.
+      - name: Install mise (pinned)
+        env:
+          MISE_VERSION: v2026.11.14
+        run: curl -fsSL https://mise.run | sh
+
       - name: Bootstrap
         run: scripts/bootstrap.sh --no-shell-hook --no-bitwarden
 
