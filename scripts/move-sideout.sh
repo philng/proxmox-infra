@@ -6,7 +6,7 @@
 # Runs on this computer; both machines need your SSH login. Safe to re-run:
 # each run copies the source again and leaves one copy watching.
 #
-#   scripts/move-sideout.sh philng@192.168.1.149 philng@192.168.50.22
+#   scripts/move-sideout.sh philng@192.168.1.149 philng@192.168.50.93
 #
 # 1. Stops the watcher on the source, so the two never run at once.
 # 2. Copies ~/Projects/sideout-autoregister and the sideout_* Podman secrets
