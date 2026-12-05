@@ -75,8 +75,10 @@ report "plan changes disks or mount points of an existing guest" '
   | select(.change.actions | index("update"))
   | . as $r
   | ["disk", "efi_disk", "tpm_state", "mount_point"][]
+  # after_unknown holds an empty skeleton ([{}], [{"speed":[]}]) for nested
+  # blocks even when nothing is unknown; only a real `true` leaf counts.
   | select(($r.change.before[.] // null) != ($r.change.after[.] // null)
-           or ($r.change.after_unknown[.] // false) != false)
+           or ([($r.change.after_unknown[.] // false) | .. | select(. == true)] | length) > 0)
   | "\($r.address): \(.)"'
 
 # Guest disks (new or changed guests) only on the local drives, never on a
