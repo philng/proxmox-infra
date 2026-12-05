@@ -16,3 +16,10 @@ ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
 
 # Its Tailscale name follows the VM's name (tasks/tailscale.yml keeps it so).
 tailscale_hostname: "{{ fedora_hostname }}"
+
+# No terminal for Ansible's commands. On a terminal, systemd's pam_systemd
+# (opened by sudo for become) writes an OSC 3008 session marker around each
+# command, and the closing one lands after the module's result, so every
+# become task warned "junk after the JSON data". sudo here needs no password,
+# so it needs no terminal either.
+ansible_ssh_use_tty: false
