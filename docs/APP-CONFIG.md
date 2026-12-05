@@ -1,7 +1,7 @@
 # App configs: fileserver and AdGuard
 
 Both guests are managed from this repo. The fileserver's shares and Samba
-users live in git, and Cockpit's web UI can be switched off.
+users live in git.
 AdGuard's settings live in git too; its dashboard is for logs and stats.
 
 Both playbooks reach the LXCs through the node with `pct`, so the guests
@@ -14,41 +14,17 @@ need no SSH. Use `VIA_LAN=1` until the node is on Tailscale.
 | Samba passwords | Bitwarden, `samba/<name>/password` | passdb in the guest |
 | AdGuard | `ansible/files/apps/adguard/AdGuardHome.yaml` | `/opt/AdGuardHome/AdGuardHome.yaml` |
 
-## Moving the fileserver to repo-only (once)
+## Pulling live changes into the repo
 
-Cockpit's File Sharing page keeps shares in the Samba registry, and
-`smb.conf` just says `include = registry`. The first pull folds those
-shares into one plain `smb.conf`, so the repo holds every share.
+Settings changed on a guest (for example in AdGuard's dashboard) can be
+copied back into the repo, then reviewed and committed. Nothing on the
+guests changes:
 
 ```sh
-source scripts/load-secrets.sh
-cd ansible
-
-# 1. Pull. Writes smb.conf (registry shares folded in), a snapshot
-#    of the registry for reference, and host_vars/fileserver/samba.yml with
-#    the users Samba has today. Nothing on the guest changes.
+source scripts/load-secrets.sh && cd ansible
 VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml
-git diff; git status            # read smb.conf: every share should be there
-
-# 2. Preview, then push. smb.conf no longer reads the registry, so from now
-#    on the repo's file is the only source of shares.
-VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --check --diff
-VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --diff
-
-# 3. Check the shares from a client (Finder, Explorer).
-
-# Cockpit and its plugins are uninstalled by the push:
-# host_vars/fileserver/cockpit.yml. Set fileserver_cockpit: true to keep it.
-
-cd .. && git add ansible && git commit -m "Fileserver config from the repo"
+git diff ansible/files/apps
 ```
-
-Existing Samba users keep their current passwords. The registry itself is
-left in place, unused, so you can go back by restoring the `smb.conf`
-backup (see Rolling back).
-
-To bring Cockpit back:
-`pct exec 100 -- systemctl unmask --now cockpit.socket`.
 
 ## File sharing for your trusted network only
 
@@ -189,6 +165,4 @@ git checkout HEAD~1 -- ansible/files/apps/fileserver/smb.conf
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit fileserver --diff
 ```
 
-Or copy a timestamped backup over the live file inside the guest. To undo
-the move to repo-only entirely, restore the first `smb.conf.*~` backup
-(it has `include = registry`) and unmask Cockpit.
+Or copy a timestamped backup over the live file inside the guest.

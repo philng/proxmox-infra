@@ -29,14 +29,14 @@
       ansible.builtin.import_tasks: ../tasks/smb-normalize.yml
       when: (app_dir ~ '/smb.conf') is file
 
-    - name: Refuse an smb.conf that still reads the registry
+    - name: Refuse an smb.conf that reads the Samba registry
       ansible.builtin.assert:
         that: >-
           lookup('ansible.builtin.file', app_dir ~ '/smb.conf')
           is not search('^\s*(include|config backend)\s*=\s*registry', multiline=True, ignorecase=True)
         fail_msg: >-
           files/apps/{{ inventory_hostname }}/smb.conf still says include = registry,
-          so shares would live outside the repo. Run app-config-pull.yml to fold them in.
+          so shares would live outside the repo. List every share in the file instead.
         quiet: true
       when: (app_dir ~ '/smb.conf') is file
 
@@ -260,43 +260,6 @@
       vars:
         extra: "{{ samba_existing | reject('in', samba_wanted) | reject('in', samba_absent) | list }}"
       when: extra | length > 0
-
-    # --- Cockpit (host_vars/fileserver/cockpit.yml) ---------------------------
-
-    - name: Read installed packages
-      ansible.builtin.package_facts:
-        manager: auto
-      when: not (fileserver_cockpit | default(true) | bool)
-
-    # Every cockpit* package: Cockpit itself and its plugins (File Sharing,
-    # Navigator, Identities, ...). Samba doesn't depend on them.
-    # No autoremove, so nothing else goes.
-    - name: Uninstall Cockpit and its plugins
-      ansible.builtin.apt:
-        name: "{{ ansible_facts.packages.keys() | select('match', '^cockpit') | list }}"
-        state: absent
-        purge: true
-        autoremove: false
-      when:
-        - not (fileserver_cockpit | default(true) | bool)
-        - ansible_facts.packages.keys() | select('match', '^cockpit') | list | length > 0
-
-    # 45Drives' apt source came with Cockpit's File Sharing plugin.
-    - name: Find 45Drives apt sources
-      ansible.builtin.find:
-        paths: /etc/apt/sources.list.d
-        patterns: ["45drives*"]
-      register: cockpit_apt_sources
-      when: not (fileserver_cockpit | default(true) | bool)
-
-    - name: Remove 45Drives apt sources
-      ansible.builtin.file:
-        path: "{{ item.path }}"
-        state: absent
-      loop: "{{ cockpit_apt_sources.files | default([]) }}"
-      loop_control:
-        label: "{{ item.path }}"
-      when: not (fileserver_cockpit | default(true) | bool)
 
 - name: AdGuard Home config
   hosts: adguard
