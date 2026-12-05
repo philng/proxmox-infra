@@ -28,7 +28,7 @@ fedora_mac: "BC:24:11:43:65:31"
 # The VM gets its address from UniFi by DHCP: reserve fedora_ip for
 # fedora_mac there. Ansible only uses it to reach the VM over the LAN
 # (VIA_LAN=1) before it's on Tailscale.
-fedora_ip: 192.168.50.22
+fedora_ip: 192.168.50.93
 
 # Fedora CoreOS image for the first boot only (stable stream, Proxmox VE
 # build). It's switched to machine_setup_image straight away, which updates

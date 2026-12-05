@@ -240,7 +240,7 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    machine-setup's private image, pasted when `setup-bitwarden.sh` asks;
    and what machine-setup itself leaves to you, once: run `claude` to sign
    in to Claude Code. After rebuilding the VM, forget its old SSH host key
-   first (`ssh-keygen -R 192.168.50.22`, and the same for
+   first (`ssh-keygen -R 192.168.50.93`, and the same for
    `fedora-coreos.<tailnet>.ts.net`). sideout-autoregister, if you use it: move it
    over with `scripts/move-sideout.sh`, or run its `./sideout setup` once
    for the Google and CourtReserve logins ([docs/SIDEOUT.md](docs/SIDEOUT.md)).
