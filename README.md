@@ -75,7 +75,6 @@ Works over the LAN; the node doesn't need to be on Tailscale yet.
 ```sh
 scripts/bootstrap.sh                          # LAN IP when asked
 scripts/doctor.sh                             # read-only check of everything, with fixes
-scripts/adopt-guests.sh adguard fileserver    # import, state only
 # Tailscale: add tag:homelab, then an OAuth trust credential (docs/TAILSCALE.md)
 scripts/setup-bitwarden.sh                    # stores it
 source scripts/load-secrets.sh && scripts/apply.sh   # policy, MagicDNS, auth key
@@ -89,8 +88,8 @@ Until that last step everything goes over the LAN; Ansible needs
 `scripts/doctor.sh` checks tools, `.env`, Bitwarden, the Proxmox API and
 token role, the node name, SSH, tofu's lock file, Tailscale and Ansible
 reachability, and prints the fix for anything that fails. It changes
-nothing. `adopt-guests.sh` and `apply.sh` run its tofu checks first, and
-they load the Bitwarden secrets themselves.
+nothing. `apply.sh` runs its tofu checks first, and loads the Bitwarden
+secrets itself.
 
 ## Getting in
 
@@ -99,27 +98,6 @@ and tofu all use the tailnet names. **LAN SSH with your GitHub keys** is the
 fallback (`VIA_LAN=1` for Ansible). Who can reach what is in
 [docs/NETWORK.md](docs/NETWORK.md): the tailnet policy is managed in code
 (`tofu/tailscale.tf`), and the homelab can never connect out to your devices.
-
-## Adopting the existing guests
-
-One command per batch of guests, using the names they have in Proxmox:
-
-```sh
-source scripts/load-secrets.sh
-scripts/adopt-guests.sh adguard fileserver
-```
-
-It looks up the VMIDs through the API, generates the resource code into
-`tofu/guests.tf` with the guards already in, runs the guarded plan targeted
-at those guests, and asks before applying. Applying an import only writes
-state; the read-only token is enough. If the plan isn't clean, fix
-`tofu/guests.tf` and run the same command again. Commit `guests.tf` at the
-end. Use `tofuname=proxmoxname` if a guest's Proxmox name differs.
-
-The key rules (the script enforces both):
-- every guest gets the lifecycle guards from `tofu/guests.tf.example`
-- **never apply until `scripts/check-plan.sh` passes and the plan shows no
-  changes to the existing guests.**
 
 ## Everyday use
 
@@ -149,7 +127,7 @@ push:
 
 ```sh
 cd ansible
-VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml        # first time only: seeds the repo
+VIA_LAN=1 ansible-playbook playbooks/app-config-pull.yml        # copy live changes (e.g. from AdGuard's dashboard) into the repo
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --check --diff
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml --diff      # validate, push, reload
 ```
@@ -205,7 +183,7 @@ backed up to Google Drive and restored from there ([docs/HAOS.md](docs/HAOS.md))
    stream, checked against its SHA-256) to `local`, and writes your GitHub
    SSH keys to `.generated/` for tofu.
 2. `apply.sh` creates the VM from that image, with a cloud-init drive that
-   CoreOS reads for its hostname, static address and the `core` user's SSH
+   CoreOS reads for its hostname, DHCP network and the `core` user's SSH
    keys. Nothing secret goes on the node.
 3. `fedora.yml` switches it to machine-setup's image (the GHCR read token is
    `machine-setup/ghcr-token` in Bitwarden, asked by `setup-bitwarden.sh`)
@@ -277,7 +255,8 @@ scripts/vault-logins.sh              # browser logins into your Bitwarden vault 
 
 How the containers get built: `tofu/guests.tf` creates fileserver (CT 100)
 and adguard (CT 101) from the Debian template that `lxc-template.yml`
-downloads, with the same IDs, MACs, IPs, sizes and network. Then
+downloads, with the same IDs, MACs, sizes and VLANs; UniFi hands out their
+addresses. Then
 `lxc-guests.yml` does what only root can: the fileserver's bind mounts of
 the data folders (`ansible/inventory/host_vars/fileserver/lxc.yml`), plus
 Python, Samba and AdGuard Home. Finally
@@ -285,16 +264,6 @@ Python, Samba and AdGuard Home. Finally
 Samba users and AdGuard's login from Bitwarden. Differences from the
 originals: Debian 13 instead of whatever they were built from, and adguard
 without `keyctl`, which only root can set and AdGuard doesn't need.
-
-**Checking that the live containers are left alone** (both read-only):
-```sh
-scripts/check-plan.sh                                   # expect no changes to the guests
-cd ansible && VIA_LAN=1 ansible-playbook playbooks/lxc-guests.yml --check --diff
-```
-The first should list no `proxmox_virtual_environment_container` changes.
-The second should report nothing changed for fileserver and adguard. It
-also writes `host_vars/<guest>/lxc_idmap.yml` if a container has a custom
-ID mapping, so a rebuild gets the same one (commit it).
 
 **Captured in the repo:** the node's apt repos, SSH and firewall rules; your
 login and SSH keys on every machine; every password and key (made by tofu,

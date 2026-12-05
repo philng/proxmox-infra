@@ -30,59 +30,9 @@
         src: /etc/samba/smb.conf
       register: smb_conf_raw
 
-    # Cockpit's File Sharing page keeps shares in the Samba registry and
-    # smb.conf only says `include = registry`. While that's the case, fold the
-    # registry into one plain smb.conf so the repo holds every share. Once
-    # the repo's smb.conf is pushed, the registry is no longer read.
-    - name: Check whether smb.conf reads the registry
-      ansible.builtin.set_fact:
-        smb_uses_registry: >-
-          {{ (smb_conf_raw.content | b64decode)
-             is search('^\s*(include|config backend)\s*=\s*registry', multiline=True, ignorecase=True) }}
-
-    - name: Fold registry shares into one smb.conf
-      ansible.builtin.shell: |
-        set -o pipefail
-        tmp=$(mktemp)
-        trap 'rm -f -- "$tmp"' EXIT
-        {
-          grep -viE '^[[:space:]]*(include|config backend|registry shares)[[:space:]]*=' /etc/samba/smb.conf
-          echo
-          net conf list
-        } > "$tmp"
-        testparm -s "$tmp" 2>/dev/null
-      args:
-        executable: /bin/bash
-      register: smb_merged
-      changed_when: false
-      when: smb_uses_registry | bool
-
-    - name: Keep the registry as it was, for reference
-      ansible.builtin.command: net conf list
-      register: samba_registry
-      changed_when: false
-      when: smb_uses_registry | bool
-
-    - name: Save registry snapshot
-      ansible.builtin.copy:
-        content: |
-          # Samba registry on {{ inventory_hostname }} before the move to a
-          # repo-managed smb.conf. Reference only: nothing pushes this file.
-          {{ samba_registry.stdout }}
-        dest: "{{ app_dir }}/samba-registry.before-repo.conf"
-        mode: "0644"
-      delegate_to: localhost
-      when: smb_uses_registry | bool
-
     - name: Save smb.conf
       ansible.builtin.copy:
-        content: |
-          {% if smb_uses_registry | bool %}
-          # Folded from smb.conf and the Cockpit/registry shares by app-config-pull.yml.
-          {{ smb_merged.stdout }}
-          {% else %}
-          {{ smb_conf_raw.content | b64decode }}
-          {% endif %}
+        content: "{{ smb_conf_raw.content | b64decode }}"
         dest: "{{ app_dir }}/smb.conf"
         mode: "0644"
       delegate_to: localhost

@@ -5,7 +5,7 @@ live configs, one folder per guest:
 
 | Guest | Files |
 |---|---|
-| fileserver | `smb.conf` (Cockpit's registry shares folded in), `samba-registry.before-repo.conf` (reference only) |
+| fileserver | `smb.conf` |
 | adguard | `AdGuardHome.yaml` (password hashes and TLS key stripped) |
 
 Samba users are listed in `inventory/host_vars/fileserver/samba.yml`.
