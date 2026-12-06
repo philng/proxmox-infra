@@ -218,7 +218,7 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    machine-setup's private image, pasted when `setup-bitwarden.sh` asks;
    and what machine-setup itself leaves to you, once: run `claude` to sign
    in to Claude Code. After rebuilding the VM, forget its old SSH host key
-   first (`ssh-keygen -R 192.168.50.93`, and the same for
+   first (`ssh-keygen -R fedora-coreos.home.arpa`, and the same for
    `fedora-coreos.<tailnet>.ts.net`). sideout-autoregister, if you use it: move it
    over with `scripts/move-sideout.sh`, or run its `./sideout setup` once
    for the Google and CourtReserve logins, and make the fine-grained GitHub
@@ -229,7 +229,8 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    `setup-bitwarden.sh` asks, and type your master password whenever
    `scripts/vault-logins.sh` runs ([docs/BITWARDEN.md](docs/BITWARDEN.md#browser-logins-in-your-vault)).
 8. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
-   for each guest's MAC (`scripts/hosts.sh` lists them), and each network's
+   for each guest's MAC (`scripts/hosts.sh` lists them) with its name, so
+   `fedora-coreos.home.arpa` and the rest resolve, and each network's
    DHCP DNS pointed at AdGuard ([docs/NETWORK.md](docs/NETWORK.md#networks-unifi-decides-the-server-follows)).
 
 **Then, in order**

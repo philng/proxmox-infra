@@ -51,14 +51,14 @@ old copy off (nothing deleted there), then builds and starts it on the VM.
 Safe to re-run.
 
 ```sh
-scripts/move-sideout.sh philng@<old machine> philng@192.168.50.93
+scripts/move-sideout.sh philng@<old machine> philng@fedora-coreos.home.arpa
 ```
 
 If Google access has lapsed (the log says `invalid_grant`), sign in again from
 your Mac, then restart it:
 
 ```sh
-ssh -L 8085:localhost:8085 philng@192.168.50.93
+ssh -L 8085:localhost:8085 philng@fedora-coreos.home.arpa
 ~/Projects/sideout-autoregister/sideout auth      # open the link it prints on your Mac
 ~/Projects/sideout-autoregister/sideout restart
 ```
@@ -73,7 +73,7 @@ Its setup signs in to Google and CourtReserve in a browser, so it can't be
 automated. Forward its ports from your Mac and follow its README:
 
 ```sh
-ssh -L 6080:localhost:6080 -L 6081:localhost:6081 -L 8085:localhost:8085 philng@192.168.50.93
+ssh -L 6080:localhost:6080 -L 6081:localhost:6081 -L 8085:localhost:8085 philng@fedora-coreos.home.arpa
 gh auth login                                    # the repo is private
 git clone https://github.com/philng/sideout-autoregister ~/Projects/sideout-autoregister
 cd ~/Projects/sideout-autoregister && ./sideout setup
