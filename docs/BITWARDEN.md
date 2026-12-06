@@ -17,8 +17,7 @@ read from, or written to, one Secrets Manager project.
 | `haos/user/<name>/password` | tofu | extra Home Assistant logins (`haos_users`) |
 | `haos/home-location` | you, optional, via setup-bitwarden.sh | Home Assistant's map position |
 | `haos/api-token` | you, optional, via setup-bitwarden.sh | only if the owner was made by hand |
-| `machine-setup/ghcr-token` | you, via setup-bitwarden.sh | GitHub read:packages token for machine-setup's private image (Fedora CoreOS VM) |
-| `github/runner-token` | you, via setup-bitwarden.sh | GitHub fine-grained token (sideout-autoregister only, Administration: read and write) that registers the Fedora VM's Actions runner |
+| `machine-setup/ghcr-token` | you, via setup-bitwarden.sh | GitHub read:packages token for the Fedora CoreOS VM's private images: machine-setup's and sideout-autoregister's |
 | `haos/backup-encryption-key` | you, via setup-bitwarden.sh | restoring Home Assistant backups |
 | `bitwarden/vault-client-id`, `-secret` | you, via setup-bitwarden.sh | your personal API key, for `scripts/vault-logins.sh` |
 

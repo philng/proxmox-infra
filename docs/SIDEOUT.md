@@ -12,37 +12,25 @@ Tailscale login named by `DASHBOARD_USERS` in its `.env` (set once by its
 `./sideout remote on`). Its settings and logins
 (`.env`, `data/`, two Podman secrets) are secrets, so they never go in this repo.
 
-## Updates after every merge
+## Updates
 
-A self-hosted GitHub Actions runner on the VM, run by your login,
-redeploys sideout after each merge to its main branch. sideout's
-`.github/workflows/deploy.yml` runs `./sideout deploy` on it: `git pull`,
-rebuild the image, refresh the service file, restart. The job runs on the VM,
-not on GitHub's machines, and there's no image registry.
+The VM runs the image sideout's own repo builds, tests and publishes on every
+merge to its main branch (`ghcr.io/philng/sideout-autoregister:latest`).
+Podman auto-update checks for a newer one every 15 minutes, and when there is
+one it pulls it and restarts the service. `./sideout` and the service file
+come out of the same image, so `~/Projects/sideout-autoregister` holds the
+image's copy of them plus your `.env` and `data/`; it isn't a git clone.
 
-`playbooks/fedora.yml` installs, registers and starts the runner
-(`ansible/tasks/github-runner.yml`, settings in
-`group_vars/all/fedora.yml`). It needs one token in Bitwarden, made by hand
-once:
+`playbooks/fedora.yml` sets this up: it logs Podman in to ghcr.io with
+`machine-setup/ghcr-token` (the same read-only token the VM's OS image uses),
+unpacks the image's files, installs the service with `AutoUpdate=registry`
+and moves `podman-auto-update.timer` from daily to every 15 minutes. Nothing
+else is needed.
 
-1. Make a fine-grained token at
-   <https://github.com/settings/personal-access-tokens/new>. Repository access:
-   only `philng/sideout-autoregister`. Permissions: **Administration: Read and
-   write**, which GitHub requires for handing out runner registration tokens.
-   Nothing else.
-2. Run `scripts/setup-bitwarden.sh` and paste it when it asks for
-   `github/runner-token`, then `scripts/apply.sh` (it writes the ID for
-   Ansible), then `ansible-playbook playbooks/fedora.yml`.
-
-The token stays on your Mac's side. The VM keeps only the runner's own
-credentials, and a re-run registers the runner again if it has been removed
-on GitHub. When the token expires, make a new one and replace it in Bitwarden;
-the runner itself keeps working until it needs registering again.
-
-Check it under the repo's *Settings → Actions → Runners* (it's named
-`fedora-coreos`) or on the VM with `systemctl --user status github-runner`.
-To redeploy without a merge, run the workflow by hand from the repo's
-*Actions* tab.
+```sh
+systemctl --user list-timers podman-auto-update.timer   # next check
+journalctl --user -u podman-auto-update -n 20           # what it updated
+```
 
 ## Moving it from another machine
 
@@ -69,15 +57,15 @@ Publish app*.
 
 ## Fresh install (manual, once)
 
-Its setup signs in to Google and CourtReserve in a browser, so it can't be
-automated. Forward its ports from your Mac and follow its README:
+`playbooks/fedora.yml` already unpacks `./sideout` from the image. Its setup
+signs in to Google and CourtReserve in a browser, so that part can't be
+automated. Forward its ports from your Mac and run it:
 
 ```sh
 ssh -L 6080:localhost:6080 -L 6081:localhost:6081 -L 8085:localhost:8085 philng@fedora-coreos.home.arpa
-gh auth login                                    # the repo is private
-git clone https://github.com/philng/sideout-autoregister ~/Projects/sideout-autoregister
 cd ~/Projects/sideout-autoregister && ./sideout setup
 ```
 
 The dashboard is then at http://localhost:6081 on your Mac while that SSH
-session is open.
+session is open. Run `fedora.yml` again afterwards so the service is set up
+for auto-update.
