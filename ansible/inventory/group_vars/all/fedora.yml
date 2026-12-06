@@ -25,10 +25,10 @@ fedora_disk_gb: 64
 # Fixed, so UniFi can keep a reservation and a rebuild looks the same.
 fedora_mac: "BC:24:11:43:65:31"
 
-# The VM gets its address from UniFi by DHCP: reserve fedora_ip for
-# fedora_mac there. Ansible only uses it to reach the VM over the LAN
-# (VIA_LAN=1) before it's on Tailscale.
-fedora_ip: 192.168.50.93
+# The VM gets its address and its name from UniFi by DHCP:
+# <fedora_hostname>.<local_domain> (fedora-coreos.home.arpa). Ansible uses
+# that name to reach it over the LAN (VIA_LAN=1) before it's on Tailscale,
+# so the repo never needs its IP.
 
 # Fedora CoreOS image for the first boot only (stable stream, Proxmox VE
 # build). It's switched to machine_setup_image straight away, which updates
