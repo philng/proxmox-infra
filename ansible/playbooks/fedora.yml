@@ -14,6 +14,8 @@
 # 4. Clones machine-setup and runs its bootstrap.sh --profile coreos as you,
 #    with vars/local.yml written from group_vars/all/fedora.yml. After that
 #    machine-setup pulls and re-applies itself every 30 minutes.
+# 5. sideout-autoregister's page on the tailnet, and a GitHub Actions runner
+#    (as you) that redeploys it after each merge (docs/SIDEOUT.md).
 #
 # Ansible logs in as CoreOS's `core` user (keys from tofu's cloud-init drive),
 # which has passwordless sudo on CoreOS.
@@ -27,6 +29,7 @@
     sideout_dir: "/home/{{ admin_user }}/Projects/sideout-autoregister"
     sideout_dashboard_port: 6081
     ghcr_token_id: "{{ ((bitwarden_ids | default({})).machine_setup | default({})).ghcr_token | default(none) }}"
+    github_runner_token_id: "{{ ((bitwarden_ids | default({})).github | default({})).runner_token | default(none) }}"
   handlers:
     # So sideout accepts its new tailnet address.
     - name: Restart sideout
@@ -35,6 +38,16 @@
       ansible.builtin.systemd_service:
         name: sideout
         scope: user
+        state: restarted
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd[admin_user][1] }}"
+    - name: Restart the runner
+      become: true
+      become_user: "{{ admin_user }}"
+      ansible.builtin.systemd_service:
+        name: github-runner
+        scope: user
+        daemon_reload: true
         state: restarted
       environment:
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd[admin_user][1] }}"
@@ -312,3 +325,17 @@
           ansible.builtin.command: tailscale serve --bg --https=443 {{ sideout_serve_target }}
           when: sideout_serve_stale | bool or sideout_serve_proxy != sideout_serve_target
           changed_when: true
+
+    # Deploys sideout-autoregister after each merge to its main branch: its
+    # .github/workflows/deploy.yml runs on this runner (docs/SIDEOUT.md).
+    - name: GitHub Actions runner for {{ github_runner_repo }}
+      when: github_runner_token_id | default('', true) | length > 0
+      ansible.builtin.include_tasks: ../tasks/github-runner.yml
+
+    - name: No runner without its token
+      when: github_runner_token_id | default('', true) | length == 0
+      ansible.builtin.debug:
+        msg: >-
+          Skipped the GitHub Actions runner: Bitwarden has no github/runner-token.
+          Run scripts/setup-bitwarden.sh, then scripts/apply.sh, then this again
+          (docs/SIDEOUT.md).
