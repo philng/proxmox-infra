@@ -249,6 +249,10 @@ resource "local_file" "ansible_bitwarden_ids" {
           machine_setup = {
             ghcr_token = lookup(local.bw_secret_ids, "machine-setup/ghcr-token", null)
           }
+          # Registers the GitHub Actions runner on the Fedora VM (fedora.yml).
+          github = {
+            runner_token = lookup(local.bw_secret_ids, "github/runner-token", null)
+          }
 
           samba = {
             for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }
