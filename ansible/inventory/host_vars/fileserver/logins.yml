@@ -1,0 +1,12 @@
+# Every connection to the fileserver logs in as a Samba user (samba.yml).
+# With Samba's "map to guest = Bad User", a login Samba doesn't know (such as
+# a Windows or Microsoft account name) is quietly turned into a guest session.
+# Windows 11 refuses guest sessions, so it shows an error about
+# unauthenticated guest access instead of asking for a password. With guest
+# logins off, Samba rejects the unknown login and Windows asks for the Samba
+# user's name and password (Bitwarden: samba/<name>/password).
+# smb-normalize.yml puts these in smb.conf's [global]; app-config.yml refuses
+# to push an smb.conf without them.
+samba_no_guest:
+  map to guest: never
+  usershare allow guests: "no"

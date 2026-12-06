@@ -75,6 +75,30 @@
         quiet: true
       when: (app_dir ~ '/smb.conf') is file
 
+    - name: Samba has no guest logins
+      ansible.builtin.assert:
+        that:
+          - smb_guest_missing | length == 0
+          - smb_text is not search('^[ \t]*(guest ok|public)[ \t]*=[ \t]*(yes|true|1)[ \t]*$', multiline=True, ignorecase=True)
+        fail_msg: >-
+          files/apps/{{ inventory_hostname }}/smb.conf must not allow guest logins
+          (Windows 11 refuses them instead of asking for a password). Put these in
+          [global]: {{ smb_guest_wanted | join(', ') }}, and remove any "guest ok = yes"
+          or "public = yes". Missing or different: {{ smb_guest_missing | join(', ') or 'none' }}.
+          Running app-config-pull.yml again sets the [global] lines for you.
+        quiet: true
+      vars:
+        smb_text: "{{ lookup('ansible.builtin.file', app_dir ~ '/smb.conf') }}"
+        smb_pairs: >-
+          {{ smb_text | regex_findall('(?m)^[ \t]*([A-Za-z][A-Za-z ]*?)[ \t]*=[ \t]*(.*?)[ \t]*$')
+             | map('join', ' = ') | map('lower') | list }}
+        smb_guest_wanted: >-
+          {{ samba_no_guest | dict2items | map(attribute='key')
+             | zip(samba_no_guest.values() | map('string'))
+             | map('join', ' = ') | map('lower') | list }}
+        smb_guest_missing: "{{ smb_guest_wanted | reject('in', smb_pairs) | list }}"
+      when: (app_dir ~ '/smb.conf') is file
+
     - name: Samba doesn't share printers
       ansible.builtin.assert:
         that:

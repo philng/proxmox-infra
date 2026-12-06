@@ -1,5 +1,5 @@
 # Bring files/apps/<host>/smb.conf in the repo in line with the repo's
-# Samba rules: LAN-only, no printer shares, no [homes]. Runs on this
+# Samba rules: LAN-only, no printer shares, no [homes], no guest logins. Runs on this
 # computer and only edits the repo file, so it also runs under --check and
 # the change shows up in `git diff`. Used by app-config-pull.yml after a
 # pull and by app-config.yml before a push. Safe to re-run.
@@ -85,6 +85,23 @@
     line: "\t{{ item.key }} = {{ item.value }}"
     mode: "0644"
   loop: "{{ samba_no_printing | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} = {{ item.value }}"
+  delegate_to: localhost
+  become: false
+  check_mode: false # edits the repo copy only; review with git diff
+
+# No guest logins (host_vars/fileserver/logins.yml): Windows 11 refuses a
+# guest session rather than asking for a password.
+- name: Switch guest logins off in [global] in the repo copy
+  ansible.builtin.lineinfile:
+    path: "{{ app_dir }}/smb.conf"
+    regexp: '^[ \t]*{{ item.key }}[ \t]*='
+    insertafter: '^\[global\]'
+    firstmatch: true
+    line: "\t{{ item.key }} = {{ item.value }}"
+    mode: "0644"
+  loop: "{{ samba_no_guest | dict2items }}"
   loop_control:
     label: "{{ item.key }} = {{ item.value }}"
   delegate_to: localhost
