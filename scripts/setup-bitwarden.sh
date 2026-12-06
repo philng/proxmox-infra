@@ -535,10 +535,6 @@ ts bitwarden/vault-client-secret "Its client_secret" \
 if [[ "$(env_get TF_VAR_fedora_enabled)" == true ]]; then
   ts machine-setup/ghcr-token "GitHub token with only read:packages, for machine-setup's image (github.com/settings/tokens/new?scopes=read:packages)" \
     "Pulls ghcr.io/philng/machine-setup-coreos for the Fedora CoreOS VM (playbooks/fedora.yml)."
-  # Lets playbooks/fedora.yml register the VM's GitHub Actions runner, which
-  # redeploys sideout-autoregister after each merge (docs/SIDEOUT.md).
-  ts github/runner-token "GitHub fine-grained token for philng/sideout-autoregister only, with Administration: Read and write (github.com/settings/personal-access-tokens/new)" \
-    "Registers the Fedora CoreOS VM's GitHub Actions runner for sideout-autoregister (playbooks/fedora.yml)."
 fi
 
 # --- Summary ---------------------------------------------------------------

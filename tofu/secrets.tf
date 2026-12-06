@@ -9,12 +9,12 @@
 #   haos/backup-encryption-key  Home Assistant's backup key (docs/HAOS.md)
 #   haos/home-location, haos/api-token  optional, for playbooks/haos.yml
 #   machine-setup/ghcr-token  pulls machine-setup's private image (fedora.yml)
-#   github/runner-token      registers the Fedora VM's Actions runner (fedora.yml)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key
 #   pve/root-password, haos/owner-password, adguard/admin-password,
 #   samba/<name>/password, haos/user/<name>/password
+#   sideout/deploy-key, sideout/deploy-key-public  (Fedora VM, fedora.yml)
 # Created by tofu (tailscale.tf):
 #   tailscale/auth-key       joins machines to the tailnet (Ansible)
 

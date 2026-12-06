@@ -68,6 +68,33 @@ resource "bitwarden-secrets_secret" "guest_ssh_public_key" {
   note       = "Public half of guest/${each.key}/ssh-private-key. ${local.managed_note}"
 }
 
+# --- sideout-autoregister deploy key ----------------------------------------
+# Read-only SSH key the Fedora VM fetches sideout-autoregister with
+# (playbooks/fedora.yml). Its public half is added to that repo's deploy
+# keys once (docs/SIDEOUT.md#updates); it lives here, so a rebuilt VM gets
+# the same key and needs nothing new on GitHub.
+
+resource "tls_private_key" "sideout_deploy" {
+  count     = var.fedora_enabled ? 1 : 0
+  algorithm = "ED25519"
+}
+
+resource "bitwarden-secrets_secret" "sideout_deploy_key" {
+  count      = var.fedora_enabled ? 1 : 0
+  key        = "sideout/deploy-key"
+  value      = tls_private_key.sideout_deploy[0].private_key_openssh
+  project_id = local.bw_project_id
+  note       = "Read-only deploy key for github.com/philng/sideout-autoregister, used by the Fedora VM. ${local.managed_note}"
+}
+
+resource "bitwarden-secrets_secret" "sideout_deploy_key_public" {
+  count      = var.fedora_enabled ? 1 : 0
+  key        = "sideout/deploy-key-public"
+  value      = trimspace(tls_private_key.sideout_deploy[0].public_key_openssh)
+  project_id = local.bw_project_id
+  note       = "Public half of sideout/deploy-key: add it to the repo's deploy keys, read-only. ${local.managed_note}"
+}
+
 # --- Proxmox host root@pam (web UI, console, SSH) ---------------------------
 
 resource "random_password" "pve_root" {
@@ -249,9 +276,11 @@ resource "local_file" "ansible_bitwarden_ids" {
           machine_setup = {
             ghcr_token = lookup(local.bw_secret_ids, "machine-setup/ghcr-token", null)
           }
-          # Registers the GitHub Actions runner on the Fedora VM (fedora.yml).
-          github = {
-            runner_token = lookup(local.bw_secret_ids, "github/runner-token", null)
+
+          # The Fedora VM's read-only key for sideout-autoregister (fedora.yml).
+          sideout = {
+            deploy_key        = one(bitwarden-secrets_secret.sideout_deploy_key[*].id)
+            deploy_key_public = one(bitwarden-secrets_secret.sideout_deploy_key_public[*].id)
           }
 
           samba = {

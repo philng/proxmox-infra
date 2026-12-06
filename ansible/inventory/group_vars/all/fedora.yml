@@ -47,12 +47,3 @@ machine_setup_args: ["--profile", "coreos"]
 # machine-setup's vars/local.yml in the VM (it normally asks for these).
 machine_setup_local_vars:
   github_user: "{{ admin_user_github_keys }}"
-
-# A self-hosted GitHub Actions runner, run by your login (playbooks/fedora.yml,
-# tasks/github-runner.yml). sideout-autoregister's deploy workflow runs on it
-# after each merge to main: pull, rebuild, restart (docs/SIDEOUT.md). Only
-# set up once github/runner-token is in Bitwarden (setup-bitwarden.sh asks).
-github_runner_repo: philng/sideout-autoregister
-github_runner_name: "{{ fedora_hostname }}"
-github_runner_labels: [sideout]
-github_runner_dir: "/home/{{ admin_user }}/actions-runner"

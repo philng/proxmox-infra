@@ -12,37 +12,29 @@ Tailscale login named by `DASHBOARD_USERS` in its `.env` (set once by its
 `./sideout remote on`). Its settings and logins
 (`.env`, `data/`, two Podman secrets) are secrets, so they never go in this repo.
 
-## Updates after every merge
+## Updates
 
-A self-hosted GitHub Actions runner on the VM, run by your login,
-redeploys sideout after each merge to its main branch. sideout's
-`.github/workflows/deploy.yml` runs `./sideout deploy` on it: `git pull`,
-rebuild the image, refresh the service file, restart. The job runs on the VM,
-not on GitHub's machines, and there's no image registry.
+Every 5 minutes a timer on the VM, run by your login, fetches sideout's
+repo. Only when `origin/main` has moved does it run `./sideout deploy`:
+`git pull`, rebuild the image, refresh the service file, restart. A fetch
+with nothing new is a tiny request, well within anything GitHub limits.
+`playbooks/fedora.yml` installs it (`sideout-update.timer`, script in
+`ansible/files/sideout-update.sh`).
 
-`playbooks/fedora.yml` installs, registers and starts the runner
-(`ansible/tasks/github-runner.yml`, settings in
-`group_vars/all/fedora.yml`). It needs one token in Bitwarden, made by hand
-once:
+The clone fetches over SSH with a read-only deploy key that tofu makes and
+keeps in Bitwarden (`sideout/deploy-key`), so a rebuilt VM gets the same key.
+GitHub has to be told about it once, by hand: when the key isn't accepted
+yet, `fedora.yml` prints the public key and the link
+(`https://github.com/philng/sideout-autoregister/settings/keys/new`). Paste
+it there with *Allow write access* off, then run the playbook again.
 
-1. Make a fine-grained token at
-   <https://github.com/settings/personal-access-tokens/new>. Repository access:
-   only `philng/sideout-autoregister`. Permissions: **Administration: Read and
-   write**, which GitHub requires for handing out runner registration tokens.
-   Nothing else.
-2. Run `scripts/setup-bitwarden.sh` and paste it when it asks for
-   `github/runner-token`, then `scripts/apply.sh` (it writes the ID for
-   Ansible), then `ansible-playbook playbooks/fedora.yml`.
+```sh
+systemctl --user list-timers sideout-update.timer   # when it runs next
+journalctl --user -u sideout-update -n 20           # what it did
+```
 
-The token stays on your Mac's side. The VM keeps only the runner's own
-credentials, and a re-run registers the runner again if it has been removed
-on GitHub. When the token expires, make a new one and replace it in Bitwarden;
-the runner itself keeps working until it needs registering again.
-
-Check it under the repo's *Settings → Actions → Runners* (it's named
-`fedora-coreos`) or on the VM with `systemctl --user status github-runner`.
-To redeploy without a merge, run the workflow by hand from the repo's
-*Actions* tab.
+If you commit on the VM itself so the clone can't fast-forward, the update
+fails and says so in that log until you sort the clone out.
 
 ## Moving it from another machine
 
