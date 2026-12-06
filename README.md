@@ -221,8 +221,8 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    first (`ssh-keygen -R fedora-coreos.home.arpa`, and the same for
    `fedora-coreos.<tailnet>.ts.net`). sideout-autoregister, if you use it: move it
    over with `scripts/move-sideout.sh`, or run its `./sideout setup` once
-   for the Google and CourtReserve logins, and add its read-only deploy key
-   to the repo once, from what `fedora.yml` prints ([docs/SIDEOUT.md](docs/SIDEOUT.md#updates)).
+   for the Google and CourtReserve logins ([docs/SIDEOUT.md](docs/SIDEOUT.md)).
+   It then updates itself from its published image.
 7. Bitwarden personal API key, for the browser logins in your vault: copy
    it from the web vault (*Settings → Security → Keys → View API key*) when
    `setup-bitwarden.sh` asks, and type your master password whenever

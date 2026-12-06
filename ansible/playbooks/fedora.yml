@@ -14,8 +14,8 @@
 # 4. Clones machine-setup and runs its bootstrap.sh --profile coreos as you,
 #    with vars/local.yml written from group_vars/all/fedora.yml. After that
 #    machine-setup pulls and re-applies itself every 30 minutes.
-# 5. sideout-autoregister's page on the tailnet, and a timer (as you) that
-#    redeploys it when its main branch moves (docs/SIDEOUT.md).
+# 5. sideout-autoregister: its published image, kept current by podman
+#    auto-update, and its page on the tailnet (docs/SIDEOUT.md).
 #
 # Ansible logs in as CoreOS's `core` user (keys from tofu's cloud-init drive),
 # which has passwordless sudo on CoreOS.
@@ -28,8 +28,10 @@
     machine_setup_dir: "/home/{{ admin_user }}/machine-setup"
     sideout_dir: "/home/{{ admin_user }}/Projects/sideout-autoregister"
     sideout_dashboard_port: 6081
-    sideout_repo: philng/sideout-autoregister
-    sideout_key_ids: "{{ (bitwarden_ids | default({})).sideout | default({}) }}"
+    # Built, tested and published by sideout-autoregister's own workflow on
+    # every merge to its main branch.
+    sideout_image: ghcr.io/philng/sideout-autoregister:latest
+    sideout_unit: "/home/{{ admin_user }}/.config/containers/systemd/sideout.container"
     ghcr_token_id: "{{ ((bitwarden_ids | default({})).machine_setup | default({})).ghcr_token | default(none) }}"
   handlers:
     # So sideout accepts its new tailnet address.
@@ -318,144 +320,117 @@
           changed_when: true
 
 
-    # Every 5 minutes, as you: git fetch sideout-autoregister and, only when
-    # origin/main has moved, run its ./sideout deploy (pull, rebuild, restart).
-    # The clone fetches over SSH with a read-only deploy key that tofu keeps
-    # in Bitwarden (sideout/deploy-key), added to the repo once.
-    - name: Redeploy sideout when its main branch moves
-      when:
-        - sideout_env.stat.exists
-        - sideout_key_ids.deploy_key | default('', true) | length > 0
+    # sideout-autoregister runs the image its repo publishes on every merge,
+    # and podman auto-update pulls a newer one within 15 minutes and restarts
+    # the service with it. ./sideout and its service file come out of that
+    # image too, so the folder holds the image's copy, not a git clone. The
+    # image is private: the VM reads it with machine-setup/ghcr-token.
+    # On a new VM this unpacks ./sideout, so only `./sideout setup` is left.
+    - name: Run sideout from its published image
+      when: ghcr_token_id | default('', true) | length > 0
       become: true
       become_user: "{{ admin_user }}"
       environment:
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd[admin_user][1] }}"
       block:
-        - name: Deploy key
-          ansible.builtin.copy:
-            dest: "/home/{{ admin_user }}/.ssh/sideout-deploy"
-            content: "{{ lookup('bitwarden.secrets.lookup', sideout_key_ids.deploy_key) | trim }}\n"
-            mode: "0600"
+        - name: Folders for Podman's login and the timer setting
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            mode: "0700"
+          loop:
+            - "/home/{{ admin_user }}/.config/containers"
+            - "/home/{{ admin_user }}/.config/systemd/user/podman-auto-update.timer.d"
+            - "{{ sideout_dir | dirname }}"
+            - "{{ sideout_dir }}"
+
+        - name: Read your Podman registry logins
+          ansible.builtin.slurp:
+            src: "/home/{{ admin_user }}/.config/containers/auth.json"
+          register: podman_auth
+          failed_when: false
           no_log: true
 
-        # GitHub's published host keys, so the first fetch needs no
-        # trust-on-first-use.
-        - name: GitHub's SSH host keys
-          ansible.builtin.uri:
-            url: https://api.github.com/meta
-          register: github_meta
-          check_mode: false
+        # Adds ghcr.io and keeps any other registry already there.
+        - name: Log Podman in to ghcr.io (read-only token)
+          ansible.builtin.copy:
+            dest: "/home/{{ admin_user }}/.config/containers/auth.json"
+            mode: "0600"
+            content: >-
+              {{ ((podman_auth.content | b64decode | from_json) if podman_auth.content is defined else {})
+                 | combine({'auths': {'ghcr.io': {'auth': (admin_user_github_keys ~ ':'
+                    ~ lookup('bitwarden.secrets.lookup', ghcr_token_id)) | b64encode}}}, recursive=True)
+                 | to_nice_json }}
+          no_log: true
 
-        - name: Trust them for github.com
-          ansible.builtin.known_hosts:
-            path: "/home/{{ admin_user }}/.ssh/known_hosts"
-            name: github.com
-            key: "github.com {{ item }}"
-          loop: "{{ github_meta.json.ssh_keys }}"
-          loop_control:
-            label: "{{ item.split(' ')[0] }}"
-
-        - name: Fetch sideout over SSH with the deploy key
+        # The image's copy has a .image file naming the image; ./sideout then
+        # runs that image. Once set up (.env exists) its service must use it
+        # with AutoUpdate=registry.
+        - name: Is it already on the published image?
           ansible.builtin.shell: |
-            set -e
-            cur=$(git -C {{ sideout_dir | quote }} config --get {{ item.key }} || true)
-            [ "$cur" = {{ item.value | quote }} ] && exit 0
-            git -C {{ sideout_dir | quote }} config {{ item.key }} {{ item.value | quote }}
-            echo changed
-          loop:
-            - key: remote.origin.url
-              value: "git@github.com:{{ sideout_repo }}.git"
-            - key: core.sshCommand
-              value: ssh -i ~/.ssh/sideout-deploy -o IdentitiesOnly=yes
-          loop_control:
-            label: "{{ item.key }}"
-          register: sideout_git_config
-          changed_when: "'changed' in sideout_git_config.stdout"
-
-        # GitHub answers a deploy key it knows with "successfully
-        # authenticated" (and exit code 1, as it offers no shell).
-        - name: Does GitHub accept the deploy key?
-          ansible.builtin.command:
-            argv: [ssh, -i, "/home/{{ admin_user }}/.ssh/sideout-deploy", -o, IdentitiesOnly=yes,
-                   -o, BatchMode=yes, -o, ConnectTimeout=15, -T, git@github.com]
-          register: sideout_key_check
+            cd {{ sideout_dir | quote }}
+            grep -qx {{ sideout_image | quote }} .image && ! test -d .git || exit 1
+            test -f .env || exit 0
+            grep -qx 'Image={{ sideout_image }}' {{ sideout_unit | quote }} &&
+            grep -qx 'AutoUpdate=registry' {{ sideout_unit | quote }}
+          register: sideout_on_image
           changed_when: false
           failed_when: false
           check_mode: false
 
-        - name: Add the deploy key to the repo (once)
-          ansible.builtin.debug:
-            msg:
-              - "GitHub doesn't accept the deploy key yet, so updates can't fetch. Add it once, with write access off:"
-              - "https://github.com/{{ sideout_repo }}/settings/keys/new  (title: {{ fedora_hostname }})"
-              - "{{ lookup('bitwarden.secrets.lookup', sideout_key_ids.deploy_key_public) }}"
-              - "Then run this playbook again."
-          when: sideout_key_check.stderr is not search('successfully authenticated')
+        - name: Switch to the published image
+          when: sideout_on_image.rc != 0
+          block:
+            - name: Pull {{ sideout_image }}
+              ansible.builtin.command: podman pull --quiet {{ sideout_image }}
+              changed_when: true
 
-        - name: Folders for the update script and its timer
-          ansible.builtin.file:
-            path: "{{ item }}"
-            state: directory
-            mode: "0755"
-          loop:
-            - "/home/{{ admin_user }}/.local/bin"
-            - "/home/{{ admin_user }}/.config/systemd/user"
+            # The image carries the code now. .env and data/ stay.
+            - name: Stop using the folder as a git clone
+              ansible.builtin.file:
+                path: "{{ sideout_dir }}/.git"
+                state: absent
 
-        - name: Update script
+            # What ./sideout's own `unpack` does; the copy here may be too old
+            # to know it.
+            - name: Unpack ./sideout and its service file from the image
+              ansible.builtin.shell: |
+                set -euo pipefail
+                cd {{ sideout_dir | quote }}
+                tmp=$(mktemp -d "$PWD/.unpack-XXXX")
+                trap 'rm -rf "$tmp"' EXIT
+                podman run --rm --entrypoint cp -v "$tmp:/out:z" {{ sideout_image }} -a /app/host/. /out/
+                cp -a "$tmp"/. .
+              changed_when: true
+
+            # Pulls, unpacks, installs the service with AutoUpdate=registry
+            # and restarts it. Asks nothing when .env is complete; with no
+            # terminal a question would fail rather than wait. Before
+            # `./sideout setup` there's no service to install yet.
+            - name: Install the service from the image and restart it
+              ansible.builtin.command:
+                cmd: ./sideout update
+                chdir: "{{ sideout_dir }}"
+                stdin: ""
+              changed_when: true
+              when: sideout_env.stat.exists
+
+        - name: Check for a new image every 15 minutes, not daily
           ansible.builtin.copy:
-            content: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../files/sideout-update.sh') }}\n"
-            dest: "/home/{{ admin_user }}/.local/bin/sideout-update"
-            mode: "0755"
-
-        - name: Update service and timer
-          ansible.builtin.copy:
-            dest: "/home/{{ admin_user }}/.config/systemd/user/{{ item.name }}"
+            dest: "/home/{{ admin_user }}/.config/systemd/user/podman-auto-update.timer.d/proxmox-infra.conf"
             mode: "0644"
-            content: "{{ item.content }}"
-          loop:
-            - name: sideout-update.service
-              content: |
-                # Written by proxmox-infra (playbooks/fedora.yml).
-                [Unit]
-                Description=Redeploy sideout-autoregister if its main branch moved
-                Wants=network-online.target
-                After=network-online.target
+            content: |
+              # Written by proxmox-infra (playbooks/fedora.yml).
+              [Timer]
+              OnCalendar=
+              OnCalendar=*:0/15
+              RandomizedDelaySec=1min
+          register: podman_auto_update_timer
 
-                [Service]
-                Type=oneshot
-                Environment=GIT_TERMINAL_PROMPT=0
-                ExecStart=%h/.local/bin/sideout-update {{ sideout_dir }}
-                TimeoutStartSec=30min
-            - name: sideout-update.timer
-              content: |
-                # Written by proxmox-infra (playbooks/fedora.yml).
-                [Unit]
-                Description=Check sideout-autoregister for changes every 5 minutes
-
-                [Timer]
-                OnBootSec=5min
-                OnUnitActiveSec=5min
-                RandomizedDelaySec=30s
-
-                [Install]
-                WantedBy=timers.target
-          loop_control:
-            label: "{{ item.name }}"
-          register: sideout_update_units
-
-        - name: Start the timer
+        - name: Start podman auto-update
           ansible.builtin.systemd_service:
-            name: sideout-update.timer
+            name: podman-auto-update.timer
             scope: user
-            daemon_reload: "{{ sideout_update_units is changed }}"
+            daemon_reload: "{{ podman_auto_update_timer is changed }}"
             enabled: true
             state: started
-
-    - name: No sideout updates without the deploy key
-      when:
-        - sideout_env.stat.exists
-        - sideout_key_ids.deploy_key | default('', true) | length == 0
-      ansible.builtin.debug:
-        msg: >-
-          Skipped sideout's update timer: Bitwarden has no sideout/deploy-key
-          yet. Run scripts/apply.sh (tofu makes it), then this again.

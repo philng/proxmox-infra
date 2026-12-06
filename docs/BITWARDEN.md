@@ -12,13 +12,12 @@ read from, or written to, one Secrets Manager project.
 | `tailscale/auth-key` | tofu | Ansible joins machines to the tailnet |
 | `guest/<name>/password` | tofu | root password inside each guest |
 | `guest/<name>/ssh-private-key`, `ssh-public-key` | tofu | per-guest SSH login |
-| `sideout/deploy-key`, `sideout/deploy-key-public` | tofu | read-only deploy key the Fedora VM fetches sideout-autoregister with |
 | `pve/root-password` | tofu | root@pam on the node (web UI, console) |
 | `haos/owner-password` | tofu | Home Assistant owner login (`playbooks/haos.yml`) |
 | `haos/user/<name>/password` | tofu | extra Home Assistant logins (`haos_users`) |
 | `haos/home-location` | you, optional, via setup-bitwarden.sh | Home Assistant's map position |
 | `haos/api-token` | you, optional, via setup-bitwarden.sh | only if the owner was made by hand |
-| `machine-setup/ghcr-token` | you, via setup-bitwarden.sh | GitHub read:packages token for machine-setup's private image (Fedora CoreOS VM) |
+| `machine-setup/ghcr-token` | you, via setup-bitwarden.sh | GitHub read:packages token for the Fedora CoreOS VM's private images: machine-setup's and sideout-autoregister's |
 | `haos/backup-encryption-key` | you, via setup-bitwarden.sh | restoring Home Assistant backups |
 | `bitwarden/vault-client-id`, `-secret` | you, via setup-bitwarden.sh | your personal API key, for `scripts/vault-logins.sh` |
 

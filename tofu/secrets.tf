@@ -14,7 +14,6 @@
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key
 #   pve/root-password, haos/owner-password, adguard/admin-password,
 #   samba/<name>/password, haos/user/<name>/password
-#   sideout/deploy-key, sideout/deploy-key-public  (Fedora VM, fedora.yml)
 # Created by tofu (tailscale.tf):
 #   tailscale/auth-key       joins machines to the tailnet (Ansible)
 

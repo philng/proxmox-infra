@@ -14,27 +14,23 @@ Tailscale login named by `DASHBOARD_USERS` in its `.env` (set once by its
 
 ## Updates
 
-Every 5 minutes a timer on the VM, run by your login, fetches sideout's
-repo. Only when `origin/main` has moved does it run `./sideout deploy`:
-`git pull`, rebuild the image, refresh the service file, restart. A fetch
-with nothing new is a tiny request, well within anything GitHub limits.
-`playbooks/fedora.yml` installs it (`sideout-update.timer`, script in
-`ansible/files/sideout-update.sh`).
+The VM runs the image sideout's own repo builds, tests and publishes on every
+merge to its main branch (`ghcr.io/philng/sideout-autoregister:latest`).
+Podman auto-update checks for a newer one every 15 minutes, and when there is
+one it pulls it and restarts the service. `./sideout` and the service file
+come out of the same image, so `~/Projects/sideout-autoregister` holds the
+image's copy of them plus your `.env` and `data/`; it isn't a git clone.
 
-The clone fetches over SSH with a read-only deploy key that tofu makes and
-keeps in Bitwarden (`sideout/deploy-key`), so a rebuilt VM gets the same key.
-GitHub has to be told about it once, by hand: when the key isn't accepted
-yet, `fedora.yml` prints the public key and the link
-(`https://github.com/philng/sideout-autoregister/settings/keys/new`). Paste
-it there with *Allow write access* off, then run the playbook again.
+`playbooks/fedora.yml` sets this up: it logs Podman in to ghcr.io with
+`machine-setup/ghcr-token` (the same read-only token the VM's OS image uses),
+unpacks the image's files, installs the service with `AutoUpdate=registry`
+and moves `podman-auto-update.timer` from daily to every 15 minutes. Nothing
+else is needed.
 
 ```sh
-systemctl --user list-timers sideout-update.timer   # when it runs next
-journalctl --user -u sideout-update -n 20           # what it did
+systemctl --user list-timers podman-auto-update.timer   # next check
+journalctl --user -u podman-auto-update -n 20           # what it updated
 ```
-
-If you commit on the VM itself so the clone can't fast-forward, the update
-fails and says so in that log until you sort the clone out.
 
 ## Moving it from another machine
 
@@ -61,15 +57,15 @@ Publish app*.
 
 ## Fresh install (manual, once)
 
-Its setup signs in to Google and CourtReserve in a browser, so it can't be
-automated. Forward its ports from your Mac and follow its README:
+`playbooks/fedora.yml` already unpacks `./sideout` from the image. Its setup
+signs in to Google and CourtReserve in a browser, so that part can't be
+automated. Forward its ports from your Mac and run it:
 
 ```sh
 ssh -L 6080:localhost:6080 -L 6081:localhost:6081 -L 8085:localhost:8085 philng@fedora-coreos.home.arpa
-gh auth login                                    # the repo is private
-git clone https://github.com/philng/sideout-autoregister ~/Projects/sideout-autoregister
 cd ~/Projects/sideout-autoregister && ./sideout setup
 ```
 
 The dashboard is then at http://localhost:6081 on your Mac while that SSH
-session is open.
+session is open. Run `fedora.yml` again afterwards so the service is set up
+for auto-update.
