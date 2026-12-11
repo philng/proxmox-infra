@@ -20,12 +20,17 @@ Drive copy is on top of them.
 
 **On your own computer**, once for all your machines (drive-backup's
 README, *One-time setup*). `scripts/bootstrap.sh` already installed
-`drive-backup`; run it outside this repo, so it uses your own bws-kit login
-rather than this repo's token:
+`drive-backup`. In the repo:
 
 ```sh
-cd ~ && bws-kit login && drive-backup setup
+scripts/drive-backup-setup.sh
 ```
+
+It runs `bws-kit login` and `drive-backup setup` with your own bws-kit login
+rather than this repo's `.env` token (it ignores a `BWS_ACCESS_TOKEN` left in
+your shell), from your home folder, with the repo's pinned `bw` for the
+vault step. For the token, use a machine account that can create projects
+(the `proxmox-infra` one is fine).
 
 It creates the `drive-backup` project and its encryption keys, signs in to
 Google Drive (a browser opens), checks everything, and offers to copy the
@@ -88,5 +93,6 @@ Then restore as in [TANDOOR.md](TANDOOR.md#backups).
 | Problem | Fix |
 |---|---|
 | `invalid_grant` (Drive sign-in expired or revoked) | On your computer: `cd ~ && drive-backup signin` |
+| `bws-kit: Bitwarden refused the access token` on your computer right after `bws-kit login` worked | An old `BWS_ACCESS_TOKEN` in your shell wins over the saved one: `unset BWS_ACCESS_TOKEN`, and remove it from `~/.zshrc` if it's there |
 | `Bitwarden refused the access token` in the container | Create a new token for `drive-backup-hosts`, then `bws-kit put drive-backup/reader-token --ask Token --hidden -p proxmox-infra` in the repo and re-run `playbooks/tandoor.yml` |
 | The Secrets Manager project `drive-backup` is lost | drive-backup's README, *Recovery*: the keys are in your vault's "drive-backup recovery keys" note |
