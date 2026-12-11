@@ -29,6 +29,8 @@ all:
               proxmox_vmid: 100
             adguard:
               proxmox_vmid: 101
+            tandoor:
+              proxmox_vmid: 102
         # VMs are reached over SSH: Tailscale first, LAN as the fallback.
         vms:
           hosts:

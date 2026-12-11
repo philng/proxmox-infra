@@ -1,0 +1,41 @@
+# Tandoor Recipes (CT 102), set up by playbooks/tandoor.yml. See docs/TANDOOR.md.
+
+# Tandoor's official image, pinned. To update: change the version here (see
+# https://github.com/TandoorRecipes/recipes/releases), then run
+# playbooks/tandoor.yml. It backs up first, then pulls the new image; Tandoor
+# migrates its database when it starts.
+tandoor_image: docker.io/vabene1111/recipes
+tandoor_version: "2.7.9"
+
+# Where Tandoor keeps its files inside the container (on its local-lvm disk).
+tandoor_data_dir: /var/lib/tandoor
+tandoor_backup_dir: /var/backups/tandoor
+# Nightly backups (database dump + photos) older than this are deleted.
+tandoor_backup_keep_days: 14
+
+# Your login in Tandoor: admin_user (group_vars/all/users.yml), password
+# tandoor/admin-password in Bitwarden. Its space (Tandoor's word for a
+# household's shared recipes) gets this name the first time.
+tandoor_space_name: Home
+
+# Gunicorn worker processes. Each one is a copy of Django (roughly 100-150 MB).
+tandoor_workers: 2
+
+# Time zone for meal plans and dates.
+tandoor_time_zone: America/Los_Angeles
+
+# --- Nutrition (playbooks/tandoor-nutrition.yml) ----------------------------
+
+# Tandoor's Open Data set to load: foods, units, categories, stores, unit
+# conversions and the four basic nutrients, most foods already linked to
+# their USDA FoodData Central entry. "en" is the English set (about 390 foods).
+tandoor_open_data_version: en
+
+# Extra nutrients to track, on top of Open Data's calories, protein, fat and
+# carbohydrates. fdc_id is the USDA nutrient number; Tandoor fills these in
+# from FoodData Central for every food that has an FDC ID.
+tandoor_extra_nutrients:
+  - { name: Fiber, unit: g, fdc_id: 1079 }
+  - { name: Sugars, unit: g, fdc_id: 2000 }
+  - { name: Saturated fat, unit: g, fdc_id: 1258 }
+  - { name: Sodium, unit: mg, fdc_id: 1093 }

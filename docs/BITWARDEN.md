@@ -19,6 +19,8 @@ read from, or written to, one Secrets Manager project.
 | `haos/api-token` | you, optional, via setup-bitwarden.sh | only if the owner was made by hand |
 | `machine-setup/ghcr-token` | you, via setup-bitwarden.sh | GitHub read:packages token for the Fedora CoreOS VM's private images: machine-setup's and sideout-autoregister's |
 | `haos/backup-encryption-key` | you, via setup-bitwarden.sh | restoring Home Assistant backups |
+| `tandoor/admin-password`, `db-password`, `secret-key` | tofu | Tandoor Recipes login, its database and Django key (`playbooks/tandoor.yml`) |
+| `tandoor/fdc-api-key` | you, optional, via setup-bitwarden.sh | USDA FoodData Central lookups in Tandoor ([TANDOOR.md](TANDOOR.md)) |
 | `bitwarden/vault-client-id`, `-secret` | you, via setup-bitwarden.sh | your personal API key, for `scripts/vault-logins.sh` |
 
 ## One-time setup
@@ -93,6 +95,7 @@ again after rotating a password.
 | Proxmox web UI | `philng` (realm: Linux PAM) | `https://192.168.1.200:8006` | `user/philng/password` |
 | Home Assistant | `philng` | `http://homeassistant.local` | `haos/owner-password` |
 | AdGuard Home | `philng` | `http://adguard.home.arpa` | `adguard/admin-password` |
+| Tandoor Recipes | `philng` | `http://tandoor.home.arpa` | `tandoor/admin-password` |
 
 The list is `scripts/vault-logins.json`; the username follows `admin_user`
 and the Proxmox address follows `pve_lan`. Only LAN addresses are listed,

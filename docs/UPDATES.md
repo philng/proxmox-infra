@@ -2,7 +2,7 @@
 
 ## On their own: security updates
 
-Every day the Proxmox host and the containers (fileserver, adguard) install
+Every day the Proxmox host and the containers (fileserver, adguard, tandoor) install
 security updates from Debian's security archive (Debian's
 `unattended-upgrades`). Proxmox's own packages and normal upgrades are left
 for you. Nothing reboots. `proxmox-host.yml`, `lxc-guests.yml` and
@@ -26,6 +26,11 @@ ansible-playbook playbooks/updates.yml
   touches the ZFS pools.
 - **AdGuard Home:** its own updater (`AdGuardHome --update`). DNS is down
   for a few seconds while it restarts.
+- **Tandoor Recipes** is pinned (`tandoor_version` in
+  `ansible/inventory/host_vars/tandoor/tandoor.yml`). To update, change the
+  version and run `playbooks/tandoor.yml`: it backs up the database and
+  photos, then pulls the new image, and Tandoor migrates its database as it
+  starts ([TANDOOR.md](TANDOOR.md)).
 - **Container template:** the newest Debian build, so a rebuilt container
   starts current. Running containers aren't touched.
 

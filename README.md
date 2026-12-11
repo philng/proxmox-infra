@@ -1,7 +1,7 @@
 # proxmox-infra
 
 Infrastructure for my Proxmox homelab: the node and its guests
-(fileserver, AdGuard, Home Assistant OS, a Fedora CoreOS VM). The goal is to
+(fileserver, AdGuard, Tandoor Recipes, Home Assistant OS, a Fedora CoreOS VM). The goal is to
 rebuild an almost identical setup with minimal manual work: see
 [Rebuilding from scratch](#rebuilding-from-scratch). App config for the Fedora CoreOS VM lives
 in its own repo ([machine-setup](https://github.com/philng/machine-setup)); this
@@ -19,7 +19,7 @@ pools, datasets, disks or Proxmox storage entries. See
 ```
 scripts/   setup, safety checks (plan check, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
-docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, AdGuard configs), USERS.md (your login)
+docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, AdGuard configs), USERS.md (your login), TANDOOR.md
 ```
 
 ## Tools
@@ -147,6 +147,23 @@ containers. Everything else (all packages, AdGuard Home, the container
 template) updates when you run `playbooks/updates.yml`, which never
 reboots and lists what needs one. See [docs/UPDATES.md](docs/UPDATES.md).
 
+## Tandoor Recipes
+
+Recipes, meal plans and shopping lists, with nutrition per ingredient from
+USDA FoodData Central, in CT 102 (`tofu/tandoor.tf`, 2 cores, 2 GB RAM,
+16 GB on `local-lvm`). PostgreSQL and Tandoor's official image (run by
+Podman) live inside it; nothing is on ZFS. It's at
+`http://tandoor.home.arpa`, and `https://tandoor.<tailnet>.ts.net` on your
+tailnet. Your login's password is `tandoor/admin-password`.
+
+```sh
+cd ansible
+VIA_LAN=1 ansible-playbook playbooks/tandoor.yml             # install, settings, login, nightly backup
+VIA_LAN=1 ansible-playbook playbooks/tandoor-nutrition.yml   # foods and USDA nutrients
+```
+
+Backups, restoring, updating and the USDA key: [docs/TANDOOR.md](docs/TANDOOR.md).
+
 ## VMs: Home Assistant OS and Fedora CoreOS
 
 Both are defined in code and off until you say yes: `scripts/bootstrap.sh`
@@ -227,7 +244,11 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    it from the web vault (*Settings → Security → Keys → View API key*) when
    `setup-bitwarden.sh` asks, and type your master password whenever
    `scripts/vault-logins.sh` runs ([docs/BITWARDEN.md](docs/BITWARDEN.md#browser-logins-in-your-vault)).
-8. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
+8. Tandoor: a free USDA FoodData Central API key (name and email at
+   <https://fdc.nal.usda.gov/api-key-signup>), pasted when
+   `setup-bitwarden.sh` asks. Without it Tandoor still works, but fetches
+   only 50 foods' nutrients a day ([docs/TANDOOR.md](docs/TANDOOR.md)).
+9. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
    for each guest's MAC (`scripts/hosts.sh` lists them) with its name, so
    `fedora-coreos.home.arpa` and the rest resolve, and each network's
    DHCP DNS pointed at AdGuard ([docs/NETWORK.md](docs/NETWORK.md#networks-unifi-decides-the-server-follows)).
@@ -249,6 +270,8 @@ VIA_LAN=1 ansible-playbook playbooks/users.yml          # your login everywhere
 VIA_LAN=1 ansible-playbook playbooks/tailscale.yml      # join the tailnet
 VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, AdGuard configs
+VIA_LAN=1 ansible-playbook playbooks/tandoor.yml        # Tandoor Recipes: database, app, login, backups
+VIA_LAN=1 ansible-playbook playbooks/tandoor-nutrition.yml   # Tandoor: foods and USDA nutrients
 VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora CoreOS: image, login, Tailscale, machine-setup
 VIA_LAN=1 ansible-playbook playbooks/haos.yml           # Home Assistant: onboarding, accounts
 cd ..
@@ -256,7 +279,7 @@ scripts/vault-logins.sh              # browser logins into your Bitwarden vault 
 ```
 
 How the containers get built: `tofu/guests.tf` creates fileserver (CT 100)
-and adguard (CT 101) from the Debian template that `lxc-template.yml`
+and adguard (CT 101), and `tofu/tandoor.tf` tandoor (CT 102), from the Debian template that `lxc-template.yml`
 downloads, with the same IDs, MACs, sizes and VLANs; UniFi hands out their
 addresses. Then
 `lxc-guests.yml` does what only root can: the fileserver's bind mounts of
@@ -273,7 +296,8 @@ kept in Bitwarden); the Tailscale policy, MagicDNS and auth key; the
 guest definitions (`tofu/guests.tf`), their OS template, bind mounts and
 the packages inside (Samba, AdGuard Home); the Samba and AdGuard configs and
 Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition;
-the Fedora VM, its unattended install and its machine-setup run.
+the Fedora VM, its unattended install and its machine-setup run; Tandoor's
+container, database, settings, login, backups and nutrition data.
 
 **Not captured yet:**
 - **ZFS pools and the data on them.** Restore them from your own backups.
@@ -281,6 +305,8 @@ the Fedora VM, its unattended install and its machine-setup run.
   access ([docs/NETWORK.md](docs/NETWORK.md)).
 - **Home Assistant's own setup.** The VM is defined; its config comes back
   from its Google Drive backups ([docs/HAOS.md](docs/HAOS.md)).
+- **Tandoor's recipes.** Backed up nightly inside its container, not off
+  the server ([docs/TANDOOR.md](docs/TANDOOR.md#backups)).
 - **UniFi.** Its DHCP reservations and DNS records are entered by hand from
   `dns/hosts.json`.
 

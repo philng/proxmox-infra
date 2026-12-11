@@ -1,0 +1,372 @@
+# Tandoor Recipes in CT 102 (tofu/tandoor.tf). See docs/TANDOOR.md.
+#   source scripts/load-secrets.sh && cd ansible
+#   VIA_LAN=1 ansible-playbook playbooks/tandoor.yml --check --diff
+#   VIA_LAN=1 ansible-playbook playbooks/tandoor.yml --diff
+#
+# Inside the container:
+#   - PostgreSQL from Debian (automatic security updates like everything else)
+#     with a `tandoor` database and login (password tandoor/db-password).
+#   - Tandoor's official image, the version pinned in
+#     inventory/host_vars/tandoor/tandoor.yml, run by Podman as the systemd
+#     service `tandoor` (a Quadlet file). It listens on port 80.
+#   - Its settings in /etc/tandoor/tandoor.env (mode 0600, from Bitwarden).
+#   - Your login (admin_user, password tandoor/admin-password) and its space.
+#   - A nightly backup: database dump + photos in /var/backups/tandoor.
+#   - On your tailnet with HTTPS (tailscale serve, never Funnel), once
+#     playbooks/tailscale.yml has joined it.
+# Nutrition data is a separate, on-demand step: playbooks/tandoor-nutrition.yml.
+#
+# Safe to re-run: nothing changes when nothing in the repo or Bitwarden did.
+# A new tandoor_version is backed up first, then pulled and started.
+
+- name: Tandoor Recipes
+  hosts: tandoor
+  vars:
+    tandoor_bw: "{{ (bitwarden_ids | default({})).tandoor | default({}) }}"
+    tandoor_quadlet: /etc/containers/systemd/tandoor.container
+    tandoor_env_file: /etc/tandoor/tandoor.env
+    tandoor_url: http://127.0.0.1
+    tandoor_names:
+      - "{{ inventory_hostname }}.{{ local_domain }}"
+      - "{{ inventory_hostname }}.{{ tailscale_tailnet }}"
+      - "{{ inventory_hostname }}"
+      - localhost
+      - 127.0.0.1
+    tandoor_origins:
+      - "http://{{ inventory_hostname }}.{{ local_domain }}"
+      - "https://{{ inventory_hostname }}.{{ tailscale_tailnet }}"
+  handlers:
+    # Skipped under --check: a fresh container has no tandoor.service to
+    # restart until Podman's generator has read the new file.
+    - name: Restart tandoor
+      ansible.builtin.systemd_service:
+        name: tandoor
+        state: restarted
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Reload systemd
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+  tasks:
+    - name: Bitwarden must have Tandoor's secrets
+      ansible.builtin.assert:
+        that:
+          - tandoor_bw.admin_password | default('') | length > 0
+          - tandoor_bw.db_password | default('') | length > 0
+          - tandoor_bw.secret_key | default('') | length > 0
+        fail_msg: >-
+          Bitwarden has no tandoor/admin-password, tandoor/db-password or tandoor/secret-key yet.
+          Run scripts/apply.sh from the repo root first (tofu makes them), then this playbook again.
+          Nothing was changed.
+        quiet: true
+
+    - name: Install PostgreSQL and Podman
+      ansible.builtin.apt:
+        name: [postgresql, podman, ca-certificates]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: PostgreSQL runs at boot
+      ansible.builtin.service:
+        name: postgresql
+        state: started
+        enabled: true
+      when: not ansible_check_mode
+
+    # --- Database ------------------------------------------------------------
+
+    - name: Does the tandoor login exist?
+      ansible.builtin.command: runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'tandoor'"
+      register: tandoor_role
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Create the tandoor login
+      ansible.builtin.command:
+        cmd: runuser -u postgres -- psql -v ON_ERROR_STOP=1
+        stdin: "CREATE ROLE tandoor LOGIN PASSWORD '{{ lookup('bitwarden.secrets.lookup', tandoor_bw.db_password) }}';"
+      when: tandoor_role.stdout | trim != '1'
+      changed_when: true
+      no_log: true
+
+    - name: Does the tandoor database exist?
+      ansible.builtin.command: runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'tandoor'"
+      register: tandoor_db
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Create the tandoor database
+      ansible.builtin.command: runuser -u postgres -- createdb --owner=tandoor tandoor
+      when: tandoor_db.stdout | trim != '1'
+      changed_when: true
+
+    # Catches a rotated tandoor/db-password: the login only changes when the
+    # password from Bitwarden no longer works.
+    - name: Does the password from Bitwarden work?
+      ansible.builtin.command: psql -h 127.0.0.1 -U tandoor -d tandoor -tAc "SELECT 1"
+      environment:
+        PGPASSWORD: "{{ lookup('bitwarden.secrets.lookup', tandoor_bw.db_password) }}"
+      register: tandoor_db_login
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: tandoor_role.stdout | trim == '1'
+      no_log: true
+
+    - name: Set the tandoor login's password from Bitwarden
+      ansible.builtin.command:
+        cmd: runuser -u postgres -- psql -v ON_ERROR_STOP=1
+        stdin: "ALTER ROLE tandoor PASSWORD '{{ lookup('bitwarden.secrets.lookup', tandoor_bw.db_password) }}';"
+      when:
+        - tandoor_role.stdout | trim == '1'
+        - tandoor_db_login.rc | default(0) != 0
+      changed_when: true
+      notify: Restart tandoor
+      no_log: true
+
+    # --- Files ---------------------------------------------------------------
+
+    - name: Folders for photos, static files and settings
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        mode: "{{ item.mode }}"
+      loop:
+        - { path: "{{ tandoor_data_dir }}", mode: "0755" }
+        - { path: "{{ tandoor_data_dir }}/mediafiles", mode: "0755" }
+        - { path: "{{ tandoor_data_dir }}/staticfiles", mode: "0755" }
+        - { path: "{{ tandoor_backup_dir }}", mode: "0700" }
+        - { path: /etc/tandoor, mode: "0700" }
+        - { path: /etc/containers/systemd, mode: "0755" }
+
+    - name: Tandoor's settings
+      ansible.builtin.copy:
+        dest: "{{ tandoor_env_file }}"
+        mode: "0600"
+        content: |
+          # Written by proxmox-infra (ansible/playbooks/tandoor.yml). Don't edit here.
+          SECRET_KEY={{ lookup('bitwarden.secrets.lookup', tandoor_bw.secret_key) }}
+          DB_ENGINE=django.db.backends.postgresql
+          POSTGRES_HOST=127.0.0.1
+          POSTGRES_PORT=5432
+          POSTGRES_DB=tandoor
+          POSTGRES_USER=tandoor
+          POSTGRES_PASSWORD={{ lookup('bitwarden.secrets.lookup', tandoor_bw.db_password) }}
+          ALLOWED_HOSTS={{ tandoor_names | join(',') }}
+          CSRF_TRUSTED_ORIGINS={{ tandoor_origins | join(',') }}
+          TANDOOR_PORT=80
+          GUNICORN_WORKERS={{ tandoor_workers }}
+          ENABLE_SIGNUP=0
+          TZ={{ tandoor_time_zone }}
+          FDC_API_KEY={{ lookup('bitwarden.secrets.lookup', tandoor_bw.fdc_api_key) if tandoor_bw.fdc_api_key | default('') else 'DEMO_KEY' }}
+      notify: Restart tandoor
+      no_log: true
+
+    - name: Backup script
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/tandoor-backup
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
+          # Dumps Tandoor's database and packs its photos into {{ tandoor_backup_dir }},
+          # and deletes backups older than {{ tandoor_backup_keep_days }} days.
+          # Restore: docs/TANDOOR.md.
+          set -eu
+          dir={{ tandoor_backup_dir }}
+          stamp=$(date +%Y-%m-%d-%H%M)
+          umask 077
+          mkdir -p "$dir"
+          runuser -u postgres -- pg_dump --format=custom tandoor >"$dir/tandoor-db-$stamp.dump.part"
+          mv "$dir/tandoor-db-$stamp.dump.part" "$dir/tandoor-db-$stamp.dump"
+          tar -C {{ tandoor_data_dir }} -czf "$dir/tandoor-media-$stamp.tar.gz.part" mediafiles
+          mv "$dir/tandoor-media-$stamp.tar.gz.part" "$dir/tandoor-media-$stamp.tar.gz"
+          find "$dir" -maxdepth 1 -type f -name 'tandoor-*' -mtime +{{ tandoor_backup_keep_days }} -delete
+          echo "Backed up to $dir (tandoor-*-$stamp)"
+
+    - name: Nightly backup service and timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: tandoor-backup.service
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
+            [Unit]
+            Description=Back up Tandoor's database and photos
+            After=postgresql.service
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/tandoor-backup
+        - name: tandoor-backup.timer
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
+            [Unit]
+            Description=Nightly Tandoor backup
+
+            [Timer]
+            OnCalendar=*-*-* 03:30
+            RandomizedDelaySec=15m
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+      notify: Reload systemd
+
+    - name: Load the backup timer
+      ansible.builtin.meta: flush_handlers
+
+    - name: The backup timer is on
+      ansible.builtin.systemd_service:
+        name: tandoor-backup.timer
+        state: started
+        enabled: true
+      when: not ansible_check_mode
+
+    # --- The Tandoor container ------------------------------------------------
+
+    - name: Read the current Tandoor service file
+      ansible.builtin.slurp:
+        src: "{{ tandoor_quadlet }}"
+      register: tandoor_quadlet_live
+      failed_when: false
+
+    # A new version migrates the database when it starts, so back up first.
+    - name: Back up before changing Tandoor's version
+      ansible.builtin.command: /usr/local/sbin/tandoor-backup
+      when:
+        - tandoor_quadlet_live.content is defined
+        - (tandoor_quadlet_live.content | b64decode) is not search('(?m)^Image=' ~ (tandoor_image ~ ':' ~ tandoor_version) | regex_escape ~ '$')
+      changed_when: true
+
+    # Podman turns this into tandoor.service (systemd generator, "Quadlet").
+    - name: Tandoor service (Podman Quadlet)
+      ansible.builtin.copy:
+        dest: "{{ tandoor_quadlet }}"
+        mode: "0644"
+        content: |
+          # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
+          # Version: inventory/host_vars/tandoor/tandoor.yml (tandoor_version).
+          [Unit]
+          Description=Tandoor Recipes
+          Wants=network-online.target
+          After=network-online.target postgresql.service
+          Requires=postgresql.service
+
+          [Container]
+          Image={{ tandoor_image }}:{{ tandoor_version }}
+          ContainerName=tandoor
+          # Same network as the container itself: reaches PostgreSQL on
+          # 127.0.0.1 and serves port 80 directly.
+          Network=host
+          EnvironmentFile={{ tandoor_env_file }}
+          Volume={{ tandoor_data_dir }}/mediafiles:/opt/recipes/mediafiles
+          Volume={{ tandoor_data_dir }}/staticfiles:/opt/recipes/staticfiles
+
+          [Service]
+          Restart=always
+          # The first start pulls the image and sets up the database.
+          TimeoutStartSec=900
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart tandoor
+
+    - name: Start Tandoor after a change
+      ansible.builtin.meta: flush_handlers
+
+    - name: Tandoor is running
+      ansible.builtin.systemd_service:
+        name: tandoor
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    # The first start migrates an empty database, which takes a few minutes.
+    - name: Wait for Tandoor to answer
+      ansible.builtin.uri:
+        url: "{{ tandoor_url }}/"
+        headers:
+          Host: "{{ inventory_hostname }}.{{ local_domain }}"
+        follow_redirects: none
+        status_code: [200, 301, 302]
+      register: tandoor_up
+      until: tandoor_up.status in [200, 301, 302]
+      retries: 60
+      delay: 10
+      when: not ansible_check_mode
+
+    # --- Your login -------------------------------------------------------------
+
+    - name: Your login and space in Tandoor
+      ansible.builtin.command:
+        cmd: podman exec -i tandoor /opt/recipes/venv/bin/python /opt/recipes/manage.py shell
+        stdin: "{{ lookup('ansible.builtin.template', 'files/tandoor-admin.py.j2') }}"
+      vars:
+        tandoor_admin_cfg:
+          user: "{{ admin_user }}"
+          password: "{{ lookup('bitwarden.secrets.lookup', tandoor_bw.admin_password) }}"
+          space: "{{ tandoor_space_name }}"
+      register: tandoor_admin
+      changed_when: (tandoor_admin.stdout | regex_findall('RESULT (.*)') | last | from_json) | length > 0
+      failed_when: tandoor_admin.rc != 0 or 'RESULT ' not in tandoor_admin.stdout
+      when: not ansible_check_mode
+      no_log: true
+
+    - name: What changed in your login
+      ansible.builtin.debug:
+        msg: >-
+          Tandoor login {{ admin_user }}:
+          {{ (tandoor_admin.stdout | regex_findall('RESULT (.*)') | last | from_json) | join(', ') or 'no change' }}
+      when: not ansible_check_mode
+
+    # --- Tailnet ------------------------------------------------------------------
+
+    - name: Read Tailscale status
+      ansible.builtin.command: tailscale status --json
+      register: tandoor_ts
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Serve Tandoor on the tailnet
+      when:
+        - tandoor_ts.rc == 0
+        - (tandoor_ts.stdout | from_json).BackendState | default('') == 'Running'
+      block:
+        - name: Read what Tailscale serves
+          ansible.builtin.command: tailscale serve status --json
+          register: tandoor_serve
+          changed_when: false
+          check_mode: false
+
+        - name: Work out what Tailscale should serve
+          ansible.builtin.set_fact:
+            tandoor_serve_proxy: "{{ ((entry.Handlers | default({}))['/'] | default({})).Proxy | default('') }}"
+          vars:
+            entry: >-
+              {{ ((tandoor_serve.stdout | default('{}', true) | from_json).Web | default({}))[serve_key] | default({}) }}
+            serve_key: "{{ (tandoor_ts.stdout | from_json).Self.DNSName | regex_replace('\\.$', '') }}:443"
+
+        - name: Serve Tandoor's page on the tailnet (HTTPS, port 443)
+          ansible.builtin.command: tailscale serve --bg --https=443 {{ tandoor_url }}:80
+          when: tandoor_serve_proxy != tandoor_url ~ ':80'
+          changed_when: true
+
+    - name: Where to find it
+      ansible.builtin.debug:
+        msg:
+          lan: "http://{{ inventory_hostname }}.{{ local_domain }}"
+          tailnet: >-
+            {{ ('https://' ~ inventory_hostname ~ '.' ~ tailscale_tailnet) if tandoor_ts.rc == 0
+               else 'not on the tailnet yet (playbooks/tailscale.yml)' }}
+          login: "{{ admin_user }}, password tandoor/admin-password in Bitwarden"
+          nutrition: playbooks/tandoor-nutrition.yml

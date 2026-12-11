@@ -29,6 +29,13 @@
       "secret": "adguard/admin-password",
       "uris": ["http://adguard.home.arpa"],
       "notes": "AdGuard dashboard login (playbooks/app-config.yml)."
+    },
+    {
+      "name": "Tandoor Recipes ({admin_user})",
+      "username": "{admin_user}",
+      "secret": "tandoor/admin-password",
+      "uris": ["http://tandoor.home.arpa"],
+      "notes": "Tandoor Recipes login (playbooks/tandoor.yml)."
     }
   ]
 }

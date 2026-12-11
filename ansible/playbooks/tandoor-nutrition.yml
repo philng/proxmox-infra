@@ -1,0 +1,125 @@
+# Nutrition data for Tandoor (docs/TANDOOR.md). Run once after
+# playbooks/tandoor.yml, and again whenever you like: it only adds what's
+# missing, so a second run changes nothing.
+#   source scripts/load-secrets.sh && cd ansible
+#   VIA_LAN=1 ansible-playbook playbooks/tandoor-nutrition.yml
+#
+#   1. Loads Tandoor's Open Data set (tandoor_open_data_version) into your
+#      space: about 390 foods with calories, protein, fat and carbohydrates,
+#      most linked to their USDA FoodData Central entry, plus units, unit
+#      conversions, categories and stores. Existing entries are left alone.
+#   2. Adds the extra nutrients in host_vars/tandoor/tandoor.yml
+#      (tandoor_extra_nutrients: fiber, sugars, saturated fat, sodium).
+#   3. Asks Tandoor to fetch every linked food's nutrients from FoodData
+#      Central. Needs your own free key (tandoor/fdc-api-key, asked by
+#      scripts/setup-bitwarden.sh): Tandoor's built-in DEMO_KEY allows only
+#      50 lookups a day. Without a key this step is skipped. If the USDA rate
+#      limit is hit, run it again later; it carries on where it stopped.
+#
+# Nothing here is previewable (--check skips it all): it works through
+# Tandoor itself.
+
+- name: Tandoor nutrition data
+  hosts: tandoor
+  vars:
+    tandoor_bw: "{{ (bitwarden_ids | default({})).tandoor | default({}) }}"
+    tandoor_has_fdc_key: "{{ tandoor_bw.fdc_api_key | default('') | length > 0 }}"
+    tandoor_shell: podman exec -i tandoor /opt/recipes/venv/bin/python /opt/recipes/manage.py shell
+  tasks:
+    - name: Nothing to preview
+      ansible.builtin.meta: end_play
+      when: ansible_check_mode
+
+    - name: Is Tandoor running?
+      ansible.builtin.systemd_service:
+        name: tandoor
+      register: tandoor_active
+
+    - name: Tandoor must be running
+      ansible.builtin.assert:
+        that: tandoor_active.status.ActiveState | default('') == 'active'
+        fail_msg: Tandoor isn't running on {{ inventory_hostname }}. Run playbooks/tandoor.yml first.
+        quiet: true
+
+    - name: Load Open Data and add the extra nutrients
+      ansible.builtin.command:
+        cmd: "{{ tandoor_shell }}"
+        stdin: "{{ lookup('ansible.builtin.template', 'files/tandoor-nutrition.py.j2') }}"
+      vars:
+        tandoor_nutrition_cfg:
+          user: "{{ admin_user }}"
+          open_data: "{{ tandoor_open_data_version }}"
+          nutrients: "{{ tandoor_extra_nutrients }}"
+          token: "{{ tandoor_has_fdc_key | bool }}"
+          revoke: ""
+      register: tandoor_import_raw
+      failed_when: tandoor_import_raw.rc != 0 or 'RESULT ' not in tandoor_import_raw.stdout
+      changed_when: false
+      no_log: true # the output holds the API token
+
+    - name: Read the result
+      ansible.builtin.set_fact:
+        tandoor_import: "{{ tandoor_import_raw.stdout | regex_findall('RESULT (.*)') | last | from_json }}"
+      no_log: true
+
+    - name: What was added
+      ansible.builtin.debug:
+        msg:
+          open_data: "{{ tandoor_import.open_data }}"
+          nutrients_added: "{{ tandoor_import.nutrients_added }}"
+          foods_missing_usda_nutrients: "{{ tandoor_import.todo | length }}"
+      changed_when: >-
+        tandoor_import.nutrients_added | length > 0 or
+        tandoor_import.open_data.values() | map(attribute='total_created') | sum > 0
+
+    - name: No USDA key yet
+      ansible.builtin.debug:
+        msg: >-
+          Skipped fetching from FoodData Central for {{ tandoor_import.todo | length }} foods:
+          Bitwarden has no tandoor/fdc-api-key. Get a free key (docs/TANDOOR.md), store it with
+          scripts/setup-bitwarden.sh, run scripts/apply.sh and playbooks/tandoor.yml, then this again.
+      when:
+        - not (tandoor_has_fdc_key | bool)
+        - tandoor_import.todo | length > 0
+
+    - name: Fetch nutrients from FoodData Central
+      when:
+        - tandoor_has_fdc_key | bool
+        - tandoor_import.todo | length > 0
+      block:
+        - name: Ask Tandoor to fetch each food (about a second per food)
+          ansible.builtin.script:
+            cmd: files/tandoor-fdc.py
+            executable: python3
+          environment:
+            TANDOOR_TOKEN: "{{ tandoor_import.token }}"
+            TANDOOR_FOODS: "{{ tandoor_import.todo | to_json }}"
+          register: tandoor_fdc_raw
+          changed_when: (tandoor_fdc_raw.stdout | from_json).done > 0
+          no_log: true
+
+        - name: Read the FoodData Central result
+          ansible.builtin.set_fact:
+            tandoor_fdc: "{{ tandoor_fdc_raw.stdout | from_json }}"
+
+        - name: FoodData Central result
+          ansible.builtin.debug:
+            msg:
+              updated: "{{ tandoor_fdc.done }}"
+              failed: "{{ tandoor_fdc.failed }}"
+              left: "{{ tandoor_fdc.left }}"
+              note: "{{ 'USDA rate limit reached: run this again in an hour.' if tandoor_fdc.rate_limited else 'done' }}"
+      always:
+        - name: Remove the API token
+          ansible.builtin.command:
+            cmd: "{{ tandoor_shell }}"
+            stdin: "{{ lookup('ansible.builtin.template', 'files/tandoor-nutrition.py.j2') }}"
+          vars:
+            tandoor_nutrition_cfg:
+              user: "{{ admin_user }}"
+              open_data: ""
+              nutrients: []
+              token: false
+              revoke: "{{ tandoor_import.token }}"
+          changed_when: false
+          no_log: true

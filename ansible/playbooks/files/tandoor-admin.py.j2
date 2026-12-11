@@ -1,0 +1,37 @@
+# Run by playbooks/tandoor.yml inside the Tandoor container
+# (manage.py shell). Makes sure your login exists, is an admin, has the
+# password from Bitwarden and has a space. Prints what it changed.
+import base64
+import json
+
+from allauth.account.models import EmailAddress
+from django.contrib.auth.models import User
+from django_scopes import scopes_disabled
+
+from cookbook.helper.permission_helper import create_space_for_user
+from cookbook.models import UserSpace
+
+cfg = json.loads(base64.b64decode("{{ tandoor_admin_cfg | to_json | b64encode }}"))
+changed = []
+with scopes_disabled():
+    user = User.objects.filter(username=cfg["user"]).first()
+    if user is None:
+        user = User(username=cfg["user"])
+        changed.append("created")
+    if not (user.is_superuser and user.is_staff):
+        user.is_superuser = True
+        user.is_staff = True
+        changed.append("admin")
+    if not user.has_usable_password() or not user.check_password(cfg["password"]):
+        user.set_password(cfg["password"])
+        changed.append("password")
+    if changed:
+        user.save()
+    # Tandoor's own setup page gives the first user a verified address too.
+    if not EmailAddress.objects.filter(user=user).exists():
+        EmailAddress.objects.create(user=user, email=f"{user.username}@default-adminmail.tandoor", primary=True, verified=True)
+        changed.append("email")
+    if not UserSpace.objects.filter(user=user).exists():
+        create_space_for_user(user, name=cfg["space"])
+        changed.append("space")
+print("RESULT " + json.dumps(changed))

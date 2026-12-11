@@ -9,7 +9,7 @@
 variable "guest_credentials" {
   description = "Guests that get their own root password and SSH key. fedora joins automatically when fedora_enabled is true."
   type        = set(string)
-  default     = ["fileserver", "adguard"]
+  default     = ["fileserver", "adguard", "tandoor"]
 }
 
 variable "credential_rotation" {
@@ -212,6 +212,43 @@ resource "bitwarden-secrets_secret" "adguard_admin_password" {
   note       = "AdGuard Home dashboard login (set by ansible/playbooks/app-config.yml). ${local.managed_note}"
 }
 
+# --- Tandoor Recipes (CT 102) ------------------------------------------------
+# ansible/playbooks/tandoor.yml puts these in Tandoor's settings file inside the
+# container (mode 0600) and makes the admin login with the password. Rotate
+# with credential_rotation = { tandoor-admin = 1 } (or tandoor-db,
+# tandoor-secret-key), then run playbooks/tandoor.yml. A new secret key logs
+# everyone out; nothing else is lost.
+
+resource "random_password" "tandoor" {
+  for_each         = toset(["admin", "db", "secret-key"])
+  length           = each.key == "secret-key" ? 64 : 32
+  override_special = "-_.,:+=@%"
+  keepers = {
+    rotation = lookup(var.credential_rotation, "tandoor-${each.key}", 0)
+  }
+}
+
+resource "bitwarden-secrets_secret" "tandoor_admin_password" {
+  key        = "tandoor/admin-password"
+  value      = random_password.tandoor["admin"].result
+  project_id = local.bw_project_id
+  note       = "Tandoor Recipes login for ${local.admin_user} (set by ansible/playbooks/tandoor.yml). ${local.managed_note}"
+}
+
+resource "bitwarden-secrets_secret" "tandoor_db_password" {
+  key        = "tandoor/db-password"
+  value      = random_password.tandoor["db"].result
+  project_id = local.bw_project_id
+  note       = "PostgreSQL password Tandoor uses inside CT 102 (ansible/playbooks/tandoor.yml). ${local.managed_note}"
+}
+
+resource "bitwarden-secrets_secret" "tandoor_secret_key" {
+  key        = "tandoor/secret-key"
+  value      = random_password.tandoor["secret-key"].result
+  project_id = local.bw_project_id
+  note       = "Tandoor's Django SECRET_KEY (ansible/playbooks/tandoor.yml). ${local.managed_note}"
+}
+
 # --- Secret IDs for Ansible -------------------------------------------------
 # Ansible's Bitwarden lookup only takes secret IDs, so tofu writes them out.
 # IDs aren't secret, but the file is environment-specific, so it's git-ignored.
@@ -248,6 +285,14 @@ resource "local_file" "ansible_bitwarden_ids" {
           # Saved by scripts/setup-bitwarden.sh (playbooks/fedora.yml).
           machine_setup = {
             ghcr_token = lookup(local.bw_secret_ids, "machine-setup/ghcr-token", null)
+          }
+
+          tandoor = {
+            admin_password = bitwarden-secrets_secret.tandoor_admin_password.id
+            db_password    = bitwarden-secrets_secret.tandoor_db_password.id
+            secret_key     = bitwarden-secrets_secret.tandoor_secret_key.id
+            # Optional, saved by scripts/setup-bitwarden.sh (docs/TANDOOR.md).
+            fdc_api_key = lookup(local.bw_secret_ids, "tandoor/fdc-api-key", null)
           }
 
           samba = {
