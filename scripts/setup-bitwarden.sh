@@ -554,6 +554,13 @@ fi
 ts tandoor/fdc-api-key "USDA FoodData Central API key for Tandoor (https://fdc.nal.usda.gov/api-key-signup, see docs/TANDOOR.md)" \
   "Tandoor Recipes' key for USDA FoodData Central nutrition lookups (docs/TANDOOR.md)."
 
+# The bw CLI's old login folder from before bws-kit (vault-sync keeps its
+# own in ~/.config/proxmox-infra/bw-cli). Nothing reads it any more.
+if [[ -d "$repo/.bw-cli" ]]; then
+  rm -rf -- "$repo/.bw-cli"
+  step "Removed the unused .bw-cli/ folder"
+fi
+
 # --- Logins and recovery keys in your vault ---------------------------------
 # Only offered when what's in Secrets Manager changed since the last copy on
 # this computer (bws-kit vault-sync --is-current reads no vault).
