@@ -65,6 +65,12 @@ the machine account lacks access. In Secrets Manager open *Projects →
 proxmox-infra → Machine accounts* and give your machine account **Can read,
 write** (create the project there first if it doesn't exist), then re-run.
 
+**If anything says `400 Bad Request {"error":"invalid_client"}`:** the access
+token in `.env` has expired or been revoked. Create a new one (*Machine
+accounts → proxmox-infra → Access tokens → Create*) and re-run
+`scripts/setup-bitwarden.sh`: it checks the new token, then replaces the old
+one in `.env`.
+
 **Back up `tofu/state-passphrase`** somewhere outside Bitwarden too: if you
 lose it, the state is unreadable.
 
