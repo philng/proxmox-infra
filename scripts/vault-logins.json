@@ -1,41 +1,65 @@
 {
   "_comment": [
-    "Browser logins that scripts/vault-logins.sh copies from Secrets Manager into",
-    "your Bitwarden vault (folder below), so the browser extension can fill them.",
-    "Secrets Manager stays the source of truth; re-run the script after a rotation.",
+    "What scripts/vault-logins.sh (bws-kit vault-sync) copies from Secrets Manager",
+    "into your Bitwarden vault (folder below): browser logins, so the extension can",
+    "fill them, and a note with the recovery keys. Secrets Manager stays the source",
+    "of truth; re-run the script after a rotation.",
     "{admin_user} is admin_user from ansible/inventory/group_vars/all/users.yml,",
     "{pve_lan} is pve_lan from ansible/inventory/hosts.yml (or its .example).",
     "Only LAN addresses here: Tailscale names are left out on purpose."
   ],
+  "marker": "proxmox-infra",
   "folder": "Homelab",
+  "project": "proxmox-infra",
+  "api_key": {
+    "client_id": "bitwarden/vault-client-id",
+    "client_secret": "bitwarden/vault-client-secret"
+  },
   "logins": [
     {
       "name": "Proxmox web UI ({admin_user})",
       "username": "{admin_user}",
       "secret": "user/{admin_user}/password",
-      "uris": ["https://{pve_lan}:8006"],
+      "uris": [
+        "https://{pve_lan}:8006"
+      ],
       "notes": "Realm: Linux PAM standard authentication ({admin_user}@pam)."
     },
     {
       "name": "Home Assistant ({admin_user})",
       "username": "{admin_user}",
       "secret": "haos/owner-password",
-      "uris": ["http://homeassistant.local"],
+      "uris": [
+        "http://homeassistant.local"
+      ],
       "notes": "Home Assistant owner account (playbooks/haos.yml)."
     },
     {
       "name": "AdGuard Home ({admin_user})",
       "username": "{admin_user}",
       "secret": "adguard/admin-password",
-      "uris": ["http://adguard.home.arpa"],
+      "uris": [
+        "http://adguard.home.arpa"
+      ],
       "notes": "AdGuard dashboard login (playbooks/app-config.yml)."
     },
     {
       "name": "Tandoor Recipes ({admin_user})",
       "username": "{admin_user}",
       "secret": "tandoor/admin-password",
-      "uris": ["http://tandoor.home.arpa"],
+      "uris": [
+        "http://tandoor.home.arpa"
+      ],
       "notes": "Tandoor Recipes login (playbooks/tandoor.yml)."
+    }
+  ],
+  "notes": [
+    {
+      "name": "proxmox-infra recovery keys",
+      "text": "tofu/state-passphrase decrypts the OpenTofu state and plans of proxmox-infra. Copied from Bitwarden Secrets Manager (project proxmox-infra). If that project is lost, recreate tofu/state-passphrase there with this value (bws-kit put tofu/state-passphrase --ask Passphrase -p proxmox-infra) before running tofu.",
+      "keys": [
+        "tofu/state-passphrase"
+      ]
     }
   ]
 }

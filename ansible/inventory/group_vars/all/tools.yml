@@ -1,0 +1,30 @@
+# Pinned versions of Philip's own tools, used on your computer
+# (scripts/bootstrap.sh) and on the hosts that need them (playbooks).
+# Bump the version and both checksums together; tags never move.
+#
+#   bws-kit       Bitwarden Secrets Manager helpers (github.com/philng/bws-kit)
+#   drive-backup  encrypted backups to Google Drive (github.com/philng/drive-backup)
+#
+# *_sha256 is the release archive's SHA-256 (release page);
+# *_install_sha256 is the SHA-256 of install.sh at that tag.
+bws_kit_version: "0.1.0"
+bws_kit_sha256: "3ca7e90e54b5333c5d8f9097cd1102ff9993213ca2efa989d754d0d3d4ad67e9"
+bws_kit_install_sha256: "a8099481dc9a2b0907152c39a8de8be3c3ba39776a9ae94ecab55ca41b3d0e40"
+drive_backup_version: "0.1.0"
+drive_backup_sha256: "9faa8e5c697594a3e4df0e6ebdfd228896d52317e60b0e615b8071a04369c523"
+drive_backup_install_sha256: "433c1d15a577b3a0da4845bb7f9067d8c9ae58d48c731fb0381eec6a3189e6ef"
+
+# --- Drive backups (ansible/tasks/drive-backup.yml, docs/BACKUPS.md) --------
+drive_backup_tools:
+  - name: bws-kit
+    version: "{{ bws_kit_version }}"
+    sha256: "{{ bws_kit_sha256 }}"
+    install_sha256: "{{ bws_kit_install_sha256 }}"
+  - name: drive-backup
+    version: "{{ drive_backup_version }}"
+    sha256: "{{ drive_backup_sha256 }}"
+    install_sha256: "{{ drive_backup_install_sha256 }}"
+# Secret ID of drive-backup/reader-token (tofu writes bitwarden_ids.yml).
+drive_backup_token_id: "{{ ((bitwarden_ids | default({})).drive_backup | default({})).reader_token | default('', true) }}"
+# bitwarden.eu accounts: the same server as this repo's own token.
+drive_backup_server_url: "{{ lookup('ansible.builtin.env', 'BWS_SERVER_URL') }}"

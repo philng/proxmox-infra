@@ -38,7 +38,7 @@ fi
 domain=${LOCAL_DOMAIN:-$(sed -n 's/^local_domain: *//p' "$repo/ansible/inventory/group_vars/all/dns.yml" 2>/dev/null)}
 domain=${domain:-home.arpa}
 endpoint=${PROXMOX_VE_ENDPOINT%/}
-token=$(bws secret list --output json | jq -r '[.[] | select(.key == "proxmox/api-token")][0].value // empty')
+token=$(bws-kit get proxmox/api-token -p proxmox-infra 2>/dev/null || true)
 [[ -n "$token" ]] || { echo "proxmox/api-token not found in Bitwarden" >&2; exit 1; }
 curl_k=()
 [[ "${PROXMOX_VE_INSECURE:-false}" == true ]] && curl_k=(-k)

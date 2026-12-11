@@ -12,6 +12,10 @@ tandoor_data_dir: /var/lib/tandoor
 tandoor_backup_dir: /var/backups/tandoor
 # Nightly backups (database dump + photos) older than this are deleted.
 tandoor_backup_keep_days: 14
+# Each backup is also copied, encrypted, to this Google Drive folder
+# (drive-backup, docs/BACKUPS.md); copies there older than this are deleted.
+tandoor_drive_folder: Backups/tandoor
+tandoor_drive_keep_days: 60
 
 # Your login in Tandoor: admin_user (group_vars/all/users.yml), password
 # tandoor/admin-password in Bitwarden. Its space (Tandoor's word for a

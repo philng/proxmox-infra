@@ -135,6 +135,9 @@ if [[ "$ok" =~ ^[Yy]$ ]]; then
     echo "WARNING: tofu didn't write ansible/inventory/group_vars/all/bitwarden_ids.yml." >&2
     echo "         Playbooks that read Bitwarden secrets will fail until it exists." >&2
   fi
+  # A copy of the state off this computer (docs/BACKUPS.md). Never fails the apply.
+  "$repo/scripts/backup-state.sh" \
+    || echo "WARNING: the state wasn't copied to Google Drive. Fix it (docs/BACKUPS.md), then run scripts/backup-state.sh." >&2
 else
   echo "Not applied. The checked plan is in tofu/safe.tfplan."
 fi

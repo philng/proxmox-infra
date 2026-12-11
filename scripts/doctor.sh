@@ -27,6 +27,7 @@ done
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo" || exit 1
+export PATH="$PATH:$HOME/.local/bin" BWS_KIT_SERVICE=proxmox-infra BWS_KIT_ENV_FILE="$repo/.env"
 
 fails=0
 warns=0
@@ -47,7 +48,7 @@ placeholder() { [[ -z "$1" || "$1" == *tail0000* || "$1" == *00000000-0000* || "
 
 # --- Tools -----------------------------------------------------------------
 section "Tools"
-for t in tofu jq bws bw curl ssh python3; do
+for t in tofu jq bws-kit bws bw drive-backup rclone curl ssh python3; do
   if command -v "$t" >/dev/null; then ok "$t"; else fail "$t not found" "scripts/bootstrap.sh (then open a new terminal)"; fi
 done
 if command -v tofu >/dev/null; then

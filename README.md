@@ -19,14 +19,19 @@ pools, datasets, disks or Proxmox storage entries. See
 ```
 scripts/   setup, safety checks (plan check, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
-docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, AdGuard configs), USERS.md (your login), TANDOOR.md
+docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, AdGuard configs), USERS.md (your login), TANDOOR.md, BACKUPS.md (Google Drive)
 ```
 
 ## Tools
 
-Every tool this repo needs (OpenTofu, jq, the `bws` CLI, Python, Ansible,
+Every tool this repo needs (OpenTofu, jq, the `bw` CLI, Python, Ansible,
 pre-commit and the Ansible collections) is pinned in `mise.toml` and
-installed per repo, so nothing on your system changes. One command sets it
+installed per repo, so nothing on your system changes. Two of Philip's own
+tools, [bws-kit](https://github.com/philng/bws-kit) (Bitwarden Secrets
+Manager, with the `bws` CLI) and
+[drive-backup](https://github.com/philng/drive-backup) (encrypted backups to
+Google Drive, with rclone), go into `~/.local/bin` at the versions and
+checksums pinned in `ansible/inventory/group_vars/all/tools.yml`. One command sets it
 all up on macOS or Linux, and is safe to re-run:
 
 ```sh
@@ -248,7 +253,11 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    <https://fdc.nal.usda.gov/api-key-signup>), pasted when
    `setup-bitwarden.sh` asks. Without it Tandoor still works, but fetches
    only 50 foods' nutrients a day ([docs/TANDOOR.md](docs/TANDOOR.md)).
-9. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
+9. Drive backups: `drive-backup setup` on your computer once (Google
+   sign-in in a browser), and a read-only Bitwarden machine account for the
+   hosts, its token pasted when `setup-bitwarden.sh` asks
+   ([docs/BACKUPS.md](docs/BACKUPS.md)).
+10. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
    for each guest's MAC (`scripts/hosts.sh` lists them) with its name, so
    `fedora-coreos.home.arpa` and the rest resolve, and each network's
    DHCP DNS pointed at AdGuard ([docs/NETWORK.md](docs/NETWORK.md#networks-unifi-decides-the-server-follows)).
@@ -297,7 +306,8 @@ guest definitions (`tofu/guests.tf`), their OS template, bind mounts and
 the packages inside (Samba, AdGuard Home); the Samba and AdGuard configs and
 Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition;
 the Fedora VM, its unattended install and its machine-setup run; Tandoor's
-container, database, settings, login, backups and nutrition data.
+container, database, settings, login, backups (local and Google Drive) and
+nutrition data.
 
 **Not captured yet:**
 - **ZFS pools and the data on them.** Restore them from your own backups.
@@ -305,8 +315,6 @@ container, database, settings, login, backups and nutrition data.
   access ([docs/NETWORK.md](docs/NETWORK.md)).
 - **Home Assistant's own setup.** The VM is defined; its config comes back
   from its Google Drive backups ([docs/HAOS.md](docs/HAOS.md)).
-- **Tandoor's recipes.** Backed up nightly inside its container, not off
-  the server ([docs/TANDOOR.md](docs/TANDOOR.md#backups)).
 - **UniFi.** Its DHCP reservations and DNS records are entered by hand from
   `dns/hosts.json`.
 
@@ -314,5 +322,6 @@ container, database, settings, login, backups and nutrition data.
 
 `.env` (only the Bitwarden access token), `*.tfstate`, `ansible/inventory/hosts.yml`,
 and the generated `ansible/inventory/group_vars/all/bitwarden_ids.yml`.
-State is always encrypted, with the passphrase kept in Bitwarden. Still keep
-a copy of the state file somewhere off the node.
+State is always encrypted, with the passphrase kept in Bitwarden (and a
+copy in your vault). `scripts/apply.sh` copies the state to Google Drive
+after every apply ([docs/BACKUPS.md](docs/BACKUPS.md)).
