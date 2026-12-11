@@ -11,11 +11,11 @@
 # Only these steps need the Bitwarden web app, once (docs/BITWARDEN.md):
 #   1. an organization with Secrets Manager turned on (the free plan is fine)
 #   2. a machine account with an access token
-# This script does everything else:
+# This script does everything else, through bws-kit (scripts/install-tool.sh):
 #   - asks for the access token and saves it to .env (mode 600), and for a
 #     new one if Bitwarden refuses the saved token (revoked or expired)
 #   - creates the "proxmox-infra" project (the machine account gets access
-#     to projects it creates) and saves the organization ID to .env
+#     to projects it creates) and saves its ID and the organization ID to .env
 #   - generates tofu/state-passphrase
 #   - asks for the node's address (LAN IP until it's on Tailscale) and saves
 #     it to .env as the API URL, PVE_SSH and tofu's SSH address
@@ -26,6 +26,7 @@
 #     from the Tailscale app on this computer
 #     (ansible/inventory/group_vars/all/tailscale.yml and the Proxmox URL)
 #   - asks for your personal API key (Enter skips), for scripts/vault-logins.sh
+#   - offers to copy logins and recovery keys into your vault when they changed
 #   - asks once whether to create the Home Assistant OS and Fedora VMs, saves
 #     the answers to .env (TF_VAR_haos_enabled, TF_VAR_fedora_enabled) and
 #     turns fedora on or off in ansible/inventory/hosts.yml to match
@@ -52,7 +53,8 @@ project_name="proxmox-infra"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
-for cmd in bws jq python3; do
+export PATH="$PATH:$HOME/.local/bin" BWS_KIT_SERVICE=proxmox-infra BWS_KIT_ENV_FILE="$env_file"
+for cmd in bws-kit bws jq python3; do
   command -v "$cmd" >/dev/null || die "$cmd not found. Run scripts/bootstrap.sh first."
 done
 
@@ -97,38 +99,26 @@ ask_secret() { # prompt without echo; $1 = prompt
   printf '%s' "$v"
 }
 
-# --- 1. Region and access token --------------------------------------------
+# --- 1. Region, access token and project ----------------------------------
+# bws-kit keeps BWS_ACCESS_TOKEN, BWS_PROJECT_ID and BWS_SERVER_URL in .env,
+# asks for the token (or a new one, if Bitwarden refuses the saved one) and
+# creates the project if it's missing.
 if ((eu)); then
   env_set BW_API_URL "https://api.bitwarden.eu"
   env_set BW_IDENTITY_API_URL "https://identity.bitwarden.eu"
-  env_set BWS_SERVER_URL "https://vault.bitwarden.eu"
 fi
-server_url=$(env_get BWS_SERVER_URL)
+# Read them from .env only, not from a shell that sourced an older .env.
+unset BWS_ACCESS_TOKEN BWS_PROJECT_ID BWS_SERVER_URL
+step "Bitwarden access token and project"
+echo "    (the token: Secrets Manager > Machine accounts > $project_name > Access tokens)"
+login=(bws-kit login --project "$project_name")
+((eu)) && login+=(--eu)
+"${login[@]}" </dev/tty || die "bws-kit login failed. If it says 404, see docs/BITWARDEN.md (machine account access)."
+BWS_ACCESS_TOKEN=$(bws-kit creds get BWS_ACCESS_TOKEN)
+project_id=$(bws-kit creds get BWS_PROJECT_ID)
+server_url=$(bws-kit creds get BWS_SERVER_URL)
+export BWS_ACCESS_TOKEN
 [[ -n "$server_url" ]] && export BWS_SERVER_URL="$server_url"
-
-token=$(env_get BWS_ACCESS_TOKEN)
-if [[ -z "$token" ]]; then
-  step "Machine account access token"
-  echo "Secrets Manager > Machine accounts > proxmox-infra > Access tokens > Create."
-  token=$(ask_secret "Paste the access token")
-  [[ -n "$token" ]] || die "no token given"
-  env_set BWS_ACCESS_TOKEN "$token"
-fi
-export BWS_ACCESS_TOKEN="$token"
-
-# A saved token that Bitwarden now refuses (revoked or expired) is replaced:
-# ask for a new one instead of stopping, so .env never needs a hand edit.
-if ! bws project list --output json >/dev/null 2>&1; then
-  step "Bitwarden rejected the saved access token (revoked, expired, or EU account without --eu)"
-  echo "Secrets Manager > Machine accounts > proxmox-infra > Access tokens > Create."
-  token=$(ask_secret "Paste a new access token")
-  [[ -n "$token" ]] || die "no token given"
-  export BWS_ACCESS_TOKEN="$token"
-  bws project list --output json >/dev/null 2>&1 \
-    || die "Bitwarden rejected that token too (wrong token, or EU account without --eu)"
-  env_set BWS_ACCESS_TOKEN "$token"
-fi
-step "Access token works"
 
 # --- Tailnet name and Proxmox endpoint (not secret) ------------------------
 ts_cli=$(command -v tailscale || true)
@@ -368,64 +358,20 @@ if [[ -z "${PVE_SSH:-}" || -n "$node" ]]; then
   [[ "$PVE_SSH" == *tail0000* ]] && PVE_SSH=""
 fi
 
-# --- bws with readable errors ----------------------------------------------
-# Bitwarden answers 404 "Resource not found" when the machine account lacks
-# access, not only when something is missing. $1 explains what to check.
-bw() {
-  local hint=$1 err
-  shift
-  err=$(mktemp)
-  if ! bws "$@" 2>"$err"; then
-    echo "ERROR: bws $1 $2 failed:" >&2
-    while IFS= read -r l; do echo "    $l" >&2; done <"$err"
-    if grep -q '404' "$err"; then
-      echo >&2
-      echo "$hint" >&2
-    fi
-    rm -f -- "$err"
-    exit 1
-  fi
-  rm -f -- "$err"
-}
-# Keys of the secrets in our project. bws answers 404 instead of an empty
-# list when there are no secrets yet, so treat that as empty.
-list_keys() {
-  local out err
-  if out=$(bws secret list --output json 2>/dev/null); then
-    jq -r --arg p "$project_id" '.[] | select(.projectId == $p) | .key' <<<"$out"
-    return 0
-  fi
-  err=$(bws secret list --output json 2>&1 >/dev/null || true)
-  grep -q '404' <<<"$err" && return 0
-  echo "ERROR: bws secret list failed:" >&2
-  echo "$err" >&2
-  exit 1
-}
-access_hint="Bitwarden says 404 when the machine account can't do this. In Secrets Manager:
-  Projects > $project_name > Machine accounts: add your machine account with
-  'Can read, write'. If the project doesn't exist, create it there
-  (Projects > New > $project_name) and add the machine account. Then re-run."
-
-# --- 2. Project and organization ID ----------------------------------------
-project=$(bw "$access_hint" project list --output json \
-  | jq -c --arg n "$project_name" '[.[] | select(.name == $n)][0] // empty')
-if [[ -z "$project" ]]; then
-  step "Creating project $project_name"
-  project=$(bw "$access_hint" project create "$project_name" --output json)
-else
-  step "Project $project_name exists"
-fi
-project_id=$(jq -r '.id' <<<"$project")
-org_id=$(jq -r '.organizationId' <<<"$project")
+# --- Organization ID (the tofu provider needs it) ---------------------------
+org_id=$(bws project list --output json \
+  | jq -r --arg id "$project_id" '[.[] | select(.id == $id)][0].organizationId // empty') || true
+[[ -n "$org_id" ]] || die "can't see the $project_name project (bws-kit doctor -p $project_name)"
 if [[ "$(env_get BW_ORGANIZATION_ID)" != "$org_id" ]]; then
   env_set BW_ORGANIZATION_ID "$org_id"
   echo "    Saved the organization ID to .env"
 fi
 
+list_keys() { bws-kit keys -p "$project_id"; }
 existing=$(list_keys)
 has() { grep -qxF "$1" <<<"$existing"; }
-put() { # key value note
-  bw "$access_hint" secret create --note "$3" --output none -- "$1" "$2" "$project_id" >/dev/null
+put() { # key value note; never overwrites (bws-kit ensure)
+  SETUP_VALUE="$2" bws-kit ensure "$1" --value-env SETUP_VALUE -p "$project_id" --note "$3" >/dev/null
   echo "    Stored $1"
 }
 
@@ -434,8 +380,8 @@ if has tofu/state-passphrase; then
   step "tofu/state-passphrase exists"
 else
   step "Generating tofu/state-passphrase"
-  put tofu/state-passphrase "$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(48))')" \
-    "Encrypts OpenTofu state and plans. Losing it makes the state unreadable."
+  bws-kit ensure tofu/state-passphrase --generate strong -p "$project_id" \
+    --note "Encrypts OpenTofu state and plans. Losing it makes the state unreadable." >/dev/null
 fi
 
 # --- SSH key login to the node ---------------------------------------------
@@ -537,8 +483,7 @@ unset pve_token
 
 # --- Node name (tofu's node_name must match Proxmox's, e.g. "dangerface") ---
 if has proxmox/api-token && [[ -n "$(env_get PROXMOX_VE_ENDPOINT)" ]]; then
-  api_token=$(bws secret list --output json \
-    | jq -r --arg p "$project_id" '.[] | select(.projectId == $p and .key == "proxmox/api-token") | .value')
+  api_token=$(bws-kit get proxmox/api-token -p "$project_id")
   insecure=()
   [[ "$(env_get PROXMOX_VE_INSECURE)" == true ]] && insecure=(-k)
   nodes=$(curl -fsS --connect-timeout 5 ${insecure[@]+"${insecure[@]}"} \
@@ -609,8 +554,26 @@ fi
 ts tandoor/fdc-api-key "USDA FoodData Central API key for Tandoor (https://fdc.nal.usda.gov/api-key-signup, see docs/TANDOOR.md)" \
   "Tandoor Recipes' key for USDA FoodData Central nutrition lookups (docs/TANDOOR.md)."
 
-# --- Summary ---------------------------------------------------------------
+# The token hosts use to copy their backups to Google Drive (drive-backup).
+# A machine account with only "Can read" on the drive-backup project, so a
+# host never sees this project's secrets (docs/BACKUPS.md).
+ts drive-backup/reader-token "Access token of the drive-backup-hosts machine account (read-only on the drive-backup project, see docs/BACKUPS.md)" \
+  "Read-only token for the drive-backup project; hosts use it to back up to Google Drive (ansible/tasks/drive-backup.yml)."
+
+# --- Logins and recovery keys in your vault ---------------------------------
+# Only offered when what's in Secrets Manager changed since the last copy on
+# this computer (bws-kit vault-sync --is-current reads no vault).
 existing=$(list_keys)
+if has bitwarden/vault-client-id && has bitwarden/vault-client-secret \
+  && ! "$repo/scripts/vault-logins.sh" --is-current >/dev/null 2>&1; then
+  step "Your vault"
+  read -r -p "    Copy the browser logins and recovery keys into your vault now? Asks for your master password. [y/N] " ans </dev/tty
+  if [[ "$ans" =~ ^[Yy] ]]; then
+    "$repo/scripts/vault-logins.sh" </dev/tty || echo "    That didn't finish; run scripts/vault-logins.sh again later."
+  fi
+fi
+
+# --- Summary ---------------------------------------------------------------
 missing=()
 for k in tofu/state-passphrase proxmox/api-token tailscale/oauth-client-id tailscale/oauth-client-secret; do
   has "$k" || missing+=("$k")

@@ -11,10 +11,14 @@
 opentofu = "1.10.7" # CI installs from this file too (scripts/bootstrap.sh)
 jq = "1.8.1"
 python = "3.13" # for Ansible and pre-commit, in .venv (ansible-core 2.22 needs 3.13+)
-"aqua:bitwarden/sdk-sm" = "1.0.0" # the bws CLI
-"aqua:bitwarden/clients" = "2026.11.1" # the bw CLI (your own vault, scripts/vault-logins.sh)
+# bws comes with bws-kit (scripts/install-tool.sh), at the version bws-kit pins.
+"aqua:bitwarden/clients" = "2026.11.1" # the bw CLI (your own vault, bws-kit vault-sync)
 
 [env]
+# bws-kit keeps this repo's Bitwarden access token in .env (git-ignored,
+# mode 600), apart from any other repo's token. The scripts set these too.
+BWS_KIT_SERVICE = "proxmox-infra"
+BWS_KIT_ENV_FILE = "{{config_root}}/.env"
 # Python packages go into .venv in this repo, never into your system Python.
 _.python.venv = { path = ".venv", create = true }
 # Ansible collections stay in the repo too.
@@ -45,7 +49,9 @@ description = "Show which tool versions this repo uses"
 run = [
   "tofu version | head -1",
   "jq --version",
+  "bws-kit --version",
   "bws --version",
+  "drive-backup --version",
   "bw --version",
   "python --version",
   "ansible --version | head -1",

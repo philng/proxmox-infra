@@ -9,9 +9,11 @@
 # 1. Installs mise if it's missing (Homebrew on macOS if you have it,
 #    otherwise the official installer into ~/.local/bin). Nothing else is
 #    installed system-wide.
-# 2. Installs the pinned tools from mise.toml (tofu, jq, bws, Python), then
+# 2. Installs the pinned tools from mise.toml (tofu, jq, bw, Python), then
 #    Ansible, pre-commit and the Ansible collections into .venv/ and
-#    .ansible/ in this repo, and the git pre-commit hooks.
+#    .ansible/ in this repo, and the git pre-commit hooks. Then bws-kit (with
+#    the bws CLI) and drive-backup (with rclone) into ~/.local/bin, at the
+#    versions pinned in ansible/inventory/group_vars/all/tools.yml.
 # 3. Adds the mise shell hook to your rc file once, so the tools are on PATH
 #    whenever you're inside this repo (and only then).
 # 4. Runs scripts/setup-bitwarden.sh (interactive terminals only): .env,
@@ -67,6 +69,10 @@ fi
 
 step "Installing Ansible, pre-commit and collections into the repo"
 mise run setup
+
+step "Installing bws-kit and drive-backup (pinned, ~/.local/bin)"
+"$repo/scripts/install-tool.sh" bws-kit
+"$repo/scripts/install-tool.sh" drive-backup
 
 # --- 3. Shell hook ---------------------------------------------------------
 if ((shell_hook)); then

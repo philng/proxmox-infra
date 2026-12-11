@@ -96,8 +96,10 @@ older than 14 days (`tandoor_backup_keep_days`). `playbooks/tandoor.yml` also
 backs up before it changes Tandoor's version. Run one by hand with
 `tandoor-backup` inside the container.
 
-These are on the same disk as Tandoor, so they cover a bad update or a
-mistake, not a failed disk. Nothing copies them off the server yet.
+Each backup is then copied, encrypted, to Google Drive (`Backups/tandoor`,
+kept 60 days, `tandoor_drive_keep_days`) with drive-backup, once its
+one-time setup is done ([BACKUPS.md](BACKUPS.md)). The local copies cover a
+bad update or a mistake; the Drive copies cover a failed disk or server.
 
 **Restoring** (inside the container: `pct enter 102`):
 

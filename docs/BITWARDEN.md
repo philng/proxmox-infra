@@ -2,7 +2,13 @@
 
 Bitwarden is the only secrets store. The only secret on disk is one
 machine-account access token in `.env` (git-ignored). Everything else is
-read from, or written to, one Secrets Manager project.
+read from, or written to, one Secrets Manager project. The scripts go
+through [bws-kit](https://github.com/philng/bws-kit) (installed by
+`scripts/bootstrap.sh`, pinned in `ansible/inventory/group_vars/all/tools.yml`),
+with `BWS_KIT_SERVICE=proxmox-infra` and `BWS_KIT_ENV_FILE=.env` so this
+repo's token stays apart from any other bws-kit login of yours. Handy by hand:
+`bws-kit keys -p proxmox-infra` (names only) and
+`bws-kit get <key> -p proxmox-infra`.
 
 | Secret (key) | Who creates it | Used by |
 |---|---|---|
@@ -22,6 +28,7 @@ read from, or written to, one Secrets Manager project.
 | `tandoor/admin-password`, `db-password`, `secret-key` | tofu | Tandoor Recipes login, its database and Django key (`playbooks/tandoor.yml`) |
 | `tandoor/fdc-api-key` | you, optional, via setup-bitwarden.sh | USDA FoodData Central lookups in Tandoor ([TANDOOR.md](TANDOOR.md)) |
 | `bitwarden/vault-client-id`, `-secret` | you, via setup-bitwarden.sh | your personal API key, for `scripts/vault-logins.sh` |
+| `drive-backup/reader-token` | you, via setup-bitwarden.sh | read-only token hosts use for Google Drive backups ([BACKUPS.md](BACKUPS.md)) |
 
 ## One-time setup
 
@@ -46,11 +53,12 @@ scripts/bootstrap.sh            # tools, then the Bitwarden step below
 scripts/setup-bitwarden.sh      # add --eu for bitwarden.eu accounts
 ```
 
-`setup-bitwarden.sh` asks for the access token and the node's address (its
-LAN IP until it's on Tailscale), checks the address against the Proxmox API,
-and saves both in `.env` (mode 600). It then creates the `proxmox-infra`
-project (a machine account gets access to projects it creates), saves the
-organization ID, generates `tofu/state-passphrase`, creates the read-only
+`setup-bitwarden.sh` runs `bws-kit login --project proxmox-infra`, which
+asks for the access token (or a new one, when Bitwarden refuses the saved
+one), creates the `proxmox-infra` project (a machine account gets access to
+projects it creates) and saves both in `.env` (mode 600). It asks for the
+node's address (its LAN IP until it's on Tailscale), checks it against the
+Proxmox API and saves it in `.env` too. It saves the organization ID, generates `tofu/state-passphrase`, creates the read-only
 Proxmox token on the node over SSH and stores it as `proxmox/api-token`. If
 key login to the node doesn't work yet, it copies your SSH key there first
 (creating `~/.ssh/id_ed25519` if you have none), asking for the node's root
@@ -65,8 +73,9 @@ the machine account lacks access. In Secrets Manager open *Projects →
 proxmox-infra → Machine accounts* and give your machine account **Can read,
 write** (create the project there first if it doesn't exist), then re-run.
 
-**Back up `tofu/state-passphrase`** somewhere outside Bitwarden too: if you
-lose it, the state is unreadable.
+**`tofu/state-passphrase` is also kept in your own vault**, as the secure
+note "proxmox-infra recovery keys" that `scripts/vault-logins.sh` writes: if
+you lose it, the state is unreadable.
 
 tofu needs `proxmox/api-token` and both `tailscale/oauth-*` secrets before
 any plan, `scripts/adopt-guests.sh` included. Check it all with:
@@ -84,11 +93,14 @@ source scripts/load-secrets.sh
 
 ## Browser logins in your vault
 
-`scripts/vault-logins.sh` copies the logins you use in a browser from
-Secrets Manager into your own Bitwarden vault (Password Manager), as Login
-items with URL and username in a **Homelab** folder, so the browser
-extension fills them in. Secrets Manager stays the source of truth: run it
-again after rotating a password.
+`scripts/vault-logins.sh` (`bws-kit vault-sync` with this repo's config)
+copies the logins you use in a browser from Secrets Manager into your own
+Bitwarden vault (Password Manager), as Login items with URL and username in
+a **Homelab** folder, so the browser extension fills them in. It also keeps
+a secure note there, **proxmox-infra recovery keys**, holding
+`tofu/state-passphrase`. Secrets Manager stays the source of truth: run it
+again after rotating a password. `setup-bitwarden.sh` offers to run it
+whenever something changed since the last copy on your computer.
 
 | Item | Username | URL | From |
 |---|---|---|---|
@@ -100,7 +112,7 @@ again after rotating a password.
 The list is `scripts/vault-logins.json`; the username follows `admin_user`
 and the Proxmox address follows `pve_lan`. Only LAN addresses are listed,
 no Tailscale names. root@pam is left out on purpose (break-glass only:
-read `pve/root-password` with bws when you need it). Samba and SSH aren't
+read `pve/root-password` with `bws-kit get` when you need it). Samba and SSH aren't
 browser logins.
 
 **Once:** in the web vault open *Settings → Security → Keys → View API
@@ -114,8 +126,9 @@ scripts/setup-bitwarden.sh      # asks for both; Enter skips anything already do
 **Each time** (in the repo, on your computer):
 
 ```sh
-scripts/vault-logins.sh --check   # what would change; changes nothing
-scripts/vault-logins.sh           # asks for your master password
+scripts/vault-logins.sh --check       # what would change; changes nothing
+scripts/vault-logins.sh               # asks for your master password
+scripts/vault-logins.sh --is-current  # exit 0 if nothing changed (doesn't open the vault)
 ```
 
 It logs in with the API key, asks for your master password to unlock the
@@ -123,9 +136,9 @@ vault (Bitwarden has no way around that; `BW_PASSWORD` in your shell skips
 the prompt), creates the folder if needed, then creates or updates each
 item and reports `created`, `updated` (with what changed) or `unchanged`.
 Passwords are never printed. Anything else you add to an item, such as a
-TOTP or another field, is kept. The bw CLI keeps its own login in `.bw-cli/`
-in the repo (git-ignored), apart from any `bw` login of yours, and locks
-the vault when it's done. Items it manages carry a `managed-by:
+TOTP or another field, is kept. The bw CLI keeps its own login in
+`~/.config/proxmox-infra/bw-cli/`, apart from any `bw` login of yours, and
+locks the vault when it's done. Items it manages carry a `managed-by:
 proxmox-infra` field; when one's entry leaves `vault-logins.json`, the next
 run asks before moving it to the trash.
 

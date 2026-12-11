@@ -42,7 +42,7 @@ ct_ignore="cpu[0].units,initialization[0].entrypoint,timeout_clone,timeout_creat
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 (($#)) || die "usage: $0 <guest>[=<proxmox name>] ...   e.g. $0 adguard fileserver"
-for cmd in tofu jq curl bws; do
+for cmd in tofu jq curl bws-kit; do
   command -v "$cmd" >/dev/null || die "$cmd is required"
 done
 # Load the Bitwarden secrets if this shell hasn't yet.
@@ -55,8 +55,7 @@ fi
 : "${PROXMOX_VE_ENDPOINT:?set PROXMOX_VE_ENDPOINT in .env}"
 
 # --- 1. Look up the guests -------------------------------------------------
-token=$(bws secret list --output json \
-  | jq -r '.[] | select(.key == "proxmox/api-token") | .value')
+token=$(bws-kit get proxmox/api-token -p proxmox-infra 2>/dev/null || true)
 [[ -n "$token" ]] || die "secret proxmox/api-token not found in Bitwarden"
 
 curl_opts=(-fsS -H "Authorization: PVEAPIToken=$token")

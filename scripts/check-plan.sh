@@ -91,8 +91,7 @@ stores=$(jq -r '.resource_changes[]?
   | [(.disk // [])[]?.datastore_id, (.efi_disk // [])[]?.datastore_id, (.tpm_state // [])[]?.datastore_id][]
   | select(. != null and . != "")' <<<"$json" | sort -u)
 if [[ -n "$stores" ]]; then
-  pve_token=$(bws secret list --output json 2>/dev/null \
-    | jq -r '[.[] | select(.key == "proxmox/api-token")][0].value // empty')
+  pve_token=$(bws-kit get proxmox/api-token -p proxmox-infra 2>/dev/null || true)
   curl_k=()
   [[ "${PROXMOX_VE_INSECURE:-false}" == true ]] && curl_k=(-k)
   while IFS= read -r st; do
