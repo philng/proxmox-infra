@@ -38,6 +38,7 @@ cd "$repo"
 step() { printf '\n==> %s\n' "$*"; }
 
 # --- 1. mise ---------------------------------------------------------------
+orig_path=$PATH
 export PATH="$HOME/.local/bin:$PATH"
 if command -v mise >/dev/null; then
   step "mise already installed: $(mise --version)"
@@ -93,6 +94,25 @@ if ((shell_hook)); then
     printf '\n# mise: per-directory tool versions (added by proxmox-infra bootstrap)\n%s\n' "$line" >>"$rc"
     new_terminal=1
   fi
+  # bws-kit and drive-backup live in ~/.local/bin and are used outside this
+  # repo too (drive-backup setup), so that folder must be on PATH everywhere.
+  case ":$orig_path:" in
+    *":$HOME/.local/bin:"*) ;;
+    *)
+      if [[ -n "$rc" ]] && ! grep -qs 'proxmox-infra bootstrap: ~/.local/bin' "$rc"; then
+        step "Adding ~/.local/bin to PATH in $rc"
+        mkdir -p "$(dirname "$rc")"
+        # shellcheck disable=SC2016  # these lines must stay literal
+        if [[ "$rc" == *config.fish ]]; then
+          pline='fish_add_path -g $HOME/.local/bin'
+        else
+          pline='export PATH="$HOME/.local/bin:$PATH"'
+        fi
+        printf '\n# proxmox-infra bootstrap: ~/.local/bin (bws-kit, drive-backup)\n%s\n' "$pline" >>"$rc"
+        new_terminal=1
+      fi
+      ;;
+  esac
 fi
 
 # --- 4. Bitwarden -----------------------------------------------------------
