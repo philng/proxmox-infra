@@ -2,8 +2,10 @@
 # keep it in line. Safe to re-run.
 #
 #   source scripts/load-secrets.sh && cd ansible
-#   VIA_LAN=1 ansible-playbook playbooks/fedora.yml   # first time (before Tailscale)
-#   ansible-playbook playbooks/fedora.yml             # afterwards
+#   ansible-playbook playbooks/fedora.yml
+#
+# It always reaches the VM over the LAN, as fedora-coreos.home.arpa
+# (host_vars/fedora/connection.yml).
 #
 # 1. Switches stock CoreOS to machine-setup's CoreOS image (machine_setup_image)
 #    and restarts into it. Stock CoreOS has no Python, so this part uses only
@@ -54,11 +56,13 @@
         timeout: 1800
       delegate_to: localhost
       become: false
+      check_mode: false # only waits; --check needs the VM up too
 
     - name: Which image is it running?
       ansible.builtin.raw: rpm-ostree status --booted
       register: fedora_rpm_ostree
       changed_when: false
+      check_mode: false # only reads; --check needs it to decide the rest
 
     # Only the booted deployment is listed, so the image name appearing at
     # all means it's running. (raw output can carry extra lines, such as

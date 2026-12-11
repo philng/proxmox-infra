@@ -1,9 +1,10 @@
-# How Ansible reaches the Fedora CoreOS VM: Tailscale first, its LAN name
-# from UniFi (fedora-coreos.home.arpa) as the fallback (VIA_LAN=1, needed
-# until it has joined Tailscale). It logs in as CoreOS's own `core` user, whose SSH
+# How Ansible reaches the Fedora CoreOS VM: always its LAN name from UniFi
+# (fedora-coreos.home.arpa), whatever VIA_LAN says. Over the tailnet, port 22
+# is Tailscale SSH, which doesn't let `core` in and doesn't answer as
+# OpenSSH, so the playbook would wait forever. It logs in as CoreOS's own `core` user, whose SSH
 # keys come from tofu's cloud-init drive and who has passwordless sudo, so it
 # works before your login exists too.
-ansible_host: "{{ fedora_hostname ~ '.' ~ (local_domain if via_lan else tailscale_tailnet) }}"
+ansible_host: "{{ fedora_hostname ~ '.' ~ local_domain }}"
 ansible_user: core
 
 # machine-setup makes zsh your login shell; users.yml keeps it that way.
