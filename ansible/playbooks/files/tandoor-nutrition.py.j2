@@ -1,0 +1,57 @@
+# Run by playbooks/tandoor-nutrition.yml inside the Tandoor container
+# (manage.py shell). In your space it:
+#   1. loads Tandoor's Open Data set (only adds; existing entries are left alone),
+#   2. adds the extra nutrients from host_vars/tandoor/tandoor.yml,
+#   3. with token=true, makes a short-lived API token for the FDC step,
+# and prints what it did plus the foods still missing USDA nutrients.
+import base64
+import json
+import uuid
+from datetime import timedelta
+from types import SimpleNamespace
+
+import requests
+from django.contrib.auth.models import User
+from django.utils import timezone
+from django_scopes import scopes_disabled
+from oauth2_provider.models import AccessToken
+
+from cookbook.helper.open_data_importer import OpenDataImporter
+from cookbook.models import Food, PropertyType, UserSpace
+
+cfg = json.loads(base64.b64decode("{{ tandoor_nutrition_cfg | to_json | b64encode }}"))
+result = {"open_data": {}, "nutrients_added": [], "todo": [], "token": ""}
+with scopes_disabled():
+    user = User.objects.get(username=cfg["user"])
+    user_space = UserSpace.objects.filter(user=user, active=True).first() or UserSpace.objects.filter(user=user).first()
+    space = user_space.space
+
+    if cfg["open_data"]:
+        url = f"https://raw.githubusercontent.com/TandoorRecipes/open-tandoor-data/main/build/{cfg['open_data']}.json"
+        response = requests.get(url, timeout=120)
+        response.raise_for_status()
+        importer = OpenDataImporter(SimpleNamespace(space=space, user=user), response.json(), update_existing=False, use_metric=True)
+        for name, step in [("unit", importer.import_units), ("category", importer.import_category),
+                           ("property", importer.import_property), ("store", importer.import_supermarket),
+                           ("food", importer.import_food), ("conversion", importer.import_conversion)]:
+            result["open_data"][name] = step().to_dict()
+
+    for nutrient in cfg["nutrients"]:
+        if not PropertyType.objects.filter(space=space, fdc_id=nutrient["fdc_id"]).exists():
+            PropertyType.objects.create(space=space, name=nutrient["name"], unit=nutrient["unit"],
+                                        fdc_id=nutrient["fdc_id"], category=PropertyType.NUTRITION)
+            result["nutrients_added"].append(nutrient["name"])
+
+    fdc_types = set(PropertyType.objects.filter(space=space, fdc_id__isnull=False).values_list("id", flat=True))
+    for food in Food.objects.filter(space=space, fdc_id__isnull=False).prefetch_related("properties"):
+        if not fdc_types <= {p.property_type_id for p in food.properties.all()}:
+            result["todo"].append([food.id, food.fdc_id])
+
+    if cfg["token"] and result["todo"]:
+        result["token"] = AccessToken.objects.create(
+            user=user, token=f"tda_{str(uuid.uuid4()).replace('-', '_')}", scope="read write",
+            expires=timezone.now() + timedelta(hours=2)).token
+
+    if cfg["revoke"]:
+        AccessToken.objects.filter(user=user, token=cfg["revoke"]).delete()
+print("RESULT " + json.dumps(result))

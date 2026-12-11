@@ -65,7 +65,7 @@ VLAN that UniFi defines. The repo knows (`ansible/inventory/group_vars/all/lan.y
 | Setting | Value | Used for |
 |---|---|---|
 | `lan_gateway` | `192.168.50.1` | The guests' router, and AdGuard's lookups for `home.arpa` |
-| `guest_vlans` | fileserver, AdGuard, Fedora: 50; Home Assistant: 20 | Each guest's VLAN tag (tofu reads it) |
+| `guest_vlans` | fileserver, AdGuard, Tandoor, Fedora: 50; Home Assistant: 20 | Each guest's VLAN tag (tofu reads it) |
 | `home_lan_cidrs` | `192.168.10.0/24` | Your trusted network: the only one Samba (and the firewall, once on) lets in |
 
 Every guest gets its address from UniFi by DHCP. Their MACs are fixed in
@@ -82,7 +82,7 @@ address changes picks up the new one when it restarts.
 | DHCP reservations | Each guest's MAC (`scripts/hosts.sh`) |
 | DNS | Each network's DHCP DNS = AdGuard's address; allow trusted → AdGuard 53 |
 | Server network → internet | Allow |
-| Trusted → server network | Allow 80 and 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445 (fileserver: SMB), 22, 8006 (Proxmox) |
+| Trusted → server network | Allow 80 and 8123 (HAOS), 53 TCP/UDP plus 80/443/3000 (AdGuard), 445 (fileserver: SMB), 80 (Tandoor), 22, 8006 (Proxmox) |
 | HAOS → Lutron bridge | Allow TCP 23, 8081, 8083 to the bridge's IP |
 | HAOS ↔ trusted discovery | mDNS (UDP 5353) reflector, for HomeKit, Cast and other discovered devices |
 

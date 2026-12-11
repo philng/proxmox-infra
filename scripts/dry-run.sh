@@ -26,7 +26,7 @@ set -euo pipefail
 # ssh-keys.yml (they write to this computer, not the node) and fedora.yml
 # (its first steps are raw commands, which --check skips, so it can't be
 # previewed; test it on a throwaway VM instead).
-default_playbooks=(lxc-template vm-media proxmox-host lxc-guests users tailscale firewall app-config updates haos)
+default_playbooks=(lxc-template vm-media proxmox-host lxc-guests users tailscale firewall app-config tandoor updates haos)
 
 tofu=1
 ansible=1

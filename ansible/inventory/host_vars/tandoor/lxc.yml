@@ -1,0 +1,3 @@
+# Tandoor has no bind mounts: its database, photos and backups all stay on
+# the container's own disk on local-lvm (tofu/tandoor.tf).
+lxc_bind_mounts: []

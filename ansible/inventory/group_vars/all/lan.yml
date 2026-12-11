@@ -14,6 +14,7 @@ lan_gateway: 192.168.50.1
 guest_vlans:
   fileserver: 50
   adguard: 50
+  tandoor: 50
   fedora: 50
   haos: 20
 

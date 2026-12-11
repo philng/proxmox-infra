@@ -28,6 +28,8 @@
 #   - asks once whether to create the Home Assistant OS and Fedora VMs, saves
 #     the answers to .env (TF_VAR_haos_enabled, TF_VAR_fedora_enabled) and
 #     turns fedora on or off in ansible/inventory/hosts.yml to match
+#   - adds containers the repo defines (e.g. tandoor) to your hosts.yml
+#   - asks for the USDA FoodData Central key for Tandoor (Enter skips)
 set -euo pipefail
 
 eu=0
@@ -295,6 +297,60 @@ PY
 [[ -n "$inv_msg" ]] && step "$inv_msg"
 unset inv_msg
 
+# Containers the repo defines (hosts.yml.example) but your hosts.yml lacks,
+# e.g. tandoor after it was added: copied over with their VMID. Existing
+# entries are never changed. Safe to re-run.
+lxc_msg=$(python3 -I - "$inv_file" "$repo/ansible/inventory/hosts.yml.example" <<'PY'
+import re, sys
+path, example = sys.argv[1], sys.argv[2]
+
+def lxc_hosts(lines):
+    """(name, vmid, index of the last line of the lxc hosts block) from hosts.yml text."""
+    found, end, in_lxc, in_hosts, name = [], None, False, False, None
+    for i, l in enumerate(lines):
+        if re.match(r"^ {8}\S", l):
+            in_lxc, in_hosts = l.strip() == "lxc:", False
+            continue
+        if in_lxc and re.match(r"^ {10}hosts:\s*$", l):
+            in_hosts, end = True, i
+            continue
+        if in_lxc and re.match(r"^ {10}\S", l):
+            in_hosts = False
+            continue
+        if in_hosts:
+            m = re.match(r"^ {12}([a-z0-9_-]+):", l)
+            if m:
+                name = m.group(1)
+                found.append([name, None])
+                end = i
+            v = re.match(r"^ {14}proxmox_vmid:\s*(\d+)", l)
+            if v and found:
+                found[-1][1] = v.group(1)
+            if re.match(r"^ {14}\S", l):
+                end = i
+    return found, end
+
+lines = open(path).read().splitlines()
+mine, end = lxc_hosts(lines)
+theirs, _ = lxc_hosts(open(example).read().splitlines())
+have = {n for n, _ in mine}
+new = [(n, v) for n, v in theirs if n not in have and v]
+if not new:
+    sys.exit(0)
+if end is None:
+    print("WARN: couldn't find the lxc hosts in hosts.yml; add " + ", ".join(n for n, _ in new) + " from hosts.yml.example.")
+    sys.exit(0)
+add = []
+for n, v in new:
+    add += [f"            {n}:", f"              proxmox_vmid: {v}"]
+lines[end + 1:end + 1] = add
+open(path, "w").write("\n".join(lines) + "\n")
+print("Added " + ", ".join(n for n, _ in new) + " to ansible/inventory/hosts.yml")
+PY
+)
+[[ -n "$lxc_msg" ]] && step "$lxc_msg"
+unset lxc_msg
+
 # A PVE_SSH given on the command line wins; otherwise use the one in .env.
 if [[ -z "${PVE_SSH:-}" || -n "$node" ]]; then
   PVE_SSH=$(env_get PVE_SSH)
@@ -536,6 +592,11 @@ if [[ "$(env_get TF_VAR_fedora_enabled)" == true ]]; then
   ts machine-setup/ghcr-token "GitHub token with only read:packages, for machine-setup's image (github.com/settings/tokens/new?scopes=read:packages)" \
     "Pulls ghcr.io/philng/machine-setup-coreos for the Fedora CoreOS VM (playbooks/fedora.yml)."
 fi
+
+# Tandoor's nutrition lookups (playbooks/tandoor-nutrition.yml). Free, by
+# email, in about a minute: https://fdc.nal.usda.gov/api-key-signup
+ts tandoor/fdc-api-key "USDA FoodData Central API key for Tandoor (https://fdc.nal.usda.gov/api-key-signup, see docs/TANDOOR.md)" \
+  "Tandoor Recipes' key for USDA FoodData Central nutrition lookups (docs/TANDOOR.md)."
 
 # --- Summary ---------------------------------------------------------------
 existing=$(list_keys)
