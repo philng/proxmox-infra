@@ -175,7 +175,7 @@ later with `scripts/env-set.sh`). Then:
 scripts/token-role.sh guests                              # the read-only token can't create VMs
 cd ansible && VIA_LAN=1 ansible-playbook playbooks/vm-media.yml   # media for the VMs you turned on
 cd .. && scripts/apply.sh                                 # creates the VMs
-cd ansible && VIA_LAN=1 ansible-playbook playbooks/fedora.yml     # finishes Fedora CoreOS
+cd ansible && ansible-playbook playbooks/fedora.yml               # finishes Fedora CoreOS
 VIA_LAN=1 ansible-playbook playbooks/haos.yml                     # Home Assistant onboarding
 ```
 
@@ -272,7 +272,7 @@ VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, AdGuard configs
 VIA_LAN=1 ansible-playbook playbooks/tandoor.yml        # Tandoor Recipes: database, app, login, backups
 VIA_LAN=1 ansible-playbook playbooks/tandoor-nutrition.yml   # Tandoor: foods and USDA nutrients
-VIA_LAN=1 ansible-playbook playbooks/fedora.yml         # Fedora CoreOS: image, login, Tailscale, machine-setup
+ansible-playbook playbooks/fedora.yml                   # Fedora CoreOS: image, login, Tailscale, machine-setup
 VIA_LAN=1 ansible-playbook playbooks/haos.yml           # Home Assistant: onboarding, accounts
 cd ..
 scripts/vault-logins.sh              # browser logins into your Bitwarden vault (Homelab folder)
