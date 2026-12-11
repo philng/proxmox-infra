@@ -11,6 +11,7 @@ Manager project `drive-backup`, read through
 | What | From | Drive folder | Kept there |
 |---|---|---|---|
 | Tandoor's nightly database dump and photos | CT 102, `tandoor-backup.timer` (03:30) | `Backups/tandoor` | 60 days (`tandoor_drive_keep_days`) |
+| tofu's state (already encrypted by tofu) | your computer, after each `scripts/apply.sh` (`scripts/backup-state.sh`) | `Backups/proxmox-infra/tofu-state` | every version, plus `latest.tfstate` |
 
 The local copies stay as they were (14 days in `/var/backups/tandoor`); the
 Drive copy is on top of them.
@@ -57,6 +58,17 @@ Check it from the container (`pct enter 102`):
 ```sh
 BWS_KIT_SERVICE=drive-backup DRIVE_BACKUP_FOLDER=Backups/tandoor drive-backup check
 ```
+
+## Restoring tofu's state from Drive
+
+On your computer, in the repo, if `tofu/terraform.tfstate` is lost:
+
+```sh
+cd ~ && DRIVE_BACKUP_FOLDER=Backups/proxmox-infra drive-backup get tofu-state/latest.tfstate "$OLDPWD/tofu/terraform.tfstate"
+```
+
+It still needs `tofu/state-passphrase` (Bitwarden, or the "proxmox-infra
+recovery keys" note in your vault).
 
 ## Restoring Tandoor from Drive
 

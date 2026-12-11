@@ -322,5 +322,6 @@ nutrition data.
 
 `.env` (only the Bitwarden access token), `*.tfstate`, `ansible/inventory/hosts.yml`,
 and the generated `ansible/inventory/group_vars/all/bitwarden_ids.yml`.
-State is always encrypted, with the passphrase kept in Bitwarden. Still keep
-a copy of the state file somewhere off the node.
+State is always encrypted, with the passphrase kept in Bitwarden (and a
+copy in your vault). `scripts/apply.sh` copies the state to Google Drive
+after every apply ([docs/BACKUPS.md](docs/BACKUPS.md)).
