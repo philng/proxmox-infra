@@ -44,10 +44,6 @@
         state: restarted
         daemon_reload: true
       when: not ansible_check_mode
-
-    - name: Reload systemd
-      ansible.builtin.systemd_service:
-        daemon_reload: true
   tasks:
     - name: Bitwarden must have Tandoor's secrets
       ansible.builtin.assert:
@@ -219,16 +215,16 @@
             WantedBy=timers.target
       loop_control:
         label: "{{ item.name }}"
-      notify: Reload systemd
+      register: tandoor_backup_units
 
-    - name: Load the backup timer
-      ansible.builtin.meta: flush_handlers
-
+    # Not a handler: flushing handlers here would also run "Restart tandoor"
+    # before tandoor.service exists on a fresh container.
     - name: The backup timer is on
       ansible.builtin.systemd_service:
         name: tandoor-backup.timer
         state: started
         enabled: true
+        daemon_reload: "{{ tandoor_backup_units is changed }}"
       when: not ansible_check_mode
 
     # --- The Tandoor container ------------------------------------------------
