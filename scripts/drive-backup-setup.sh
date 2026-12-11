@@ -22,6 +22,9 @@ for t in bws-kit drive-backup; do
 done
 
 unset BWS_KIT_SERVICE BWS_KIT_ENV_FILE BWS_ACCESS_TOKEN BWS_PROJECT_ID BWS_SERVER_URL
+# This computer's Drive folder: where scripts/backup-state.sh puts tofu's
+# state. drive-backup setup's check writes a small test file there.
+export DRIVE_BACKUP_FOLDER=Backups/proxmox-infra
 cd "$HOME"
 bws-kit login "$@"
 drive-backup setup
