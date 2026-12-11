@@ -253,8 +253,8 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    <https://fdc.nal.usda.gov/api-key-signup>), pasted when
    `setup-bitwarden.sh` asks. Without it Tandoor still works, but fetches
    only 50 foods' nutrients a day ([docs/TANDOOR.md](docs/TANDOOR.md)).
-9. Drive backups: `drive-backup setup` on your computer once (Google
-   sign-in in a browser), and a read-only Bitwarden machine account for the
+9. Drive backups: `scripts/drive-backup-setup.sh` on your computer once
+   (Google sign-in in a browser), and a read-only Bitwarden machine account for the
    hosts, its token pasted when `setup-bitwarden.sh` asks
    ([docs/BACKUPS.md](docs/BACKUPS.md)).
 10. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
