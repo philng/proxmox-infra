@@ -28,7 +28,6 @@ repo's token stays apart from any other bws-kit login of yours. Handy by hand:
 | `tandoor/admin-password`, `db-password`, `secret-key` | tofu | Tandoor Recipes login, its database and Django key (`playbooks/tandoor.yml`) |
 | `tandoor/fdc-api-key` | you, optional, via setup-bitwarden.sh | USDA FoodData Central lookups in Tandoor ([TANDOOR.md](TANDOOR.md)) |
 | `bitwarden/vault-client-id`, `-secret` | you, via setup-bitwarden.sh | your personal API key, for `scripts/vault-logins.sh` |
-| `drive-backup/reader-token` | you, via setup-bitwarden.sh | read-only token hosts use for Google Drive backups ([BACKUPS.md](BACKUPS.md)) |
 
 ## One-time setup
 

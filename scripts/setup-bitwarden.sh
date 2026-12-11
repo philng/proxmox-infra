@@ -554,12 +554,6 @@ fi
 ts tandoor/fdc-api-key "USDA FoodData Central API key for Tandoor (https://fdc.nal.usda.gov/api-key-signup, see docs/TANDOOR.md)" \
   "Tandoor Recipes' key for USDA FoodData Central nutrition lookups (docs/TANDOOR.md)."
 
-# The token hosts use to copy their backups to Google Drive (drive-backup).
-# A machine account with only "Can read" on the drive-backup project, so a
-# host never sees this project's secrets (docs/BACKUPS.md).
-ts drive-backup/reader-token "Access token of the drive-backup-hosts machine account (read-only on the drive-backup project, see docs/BACKUPS.md)" \
-  "Read-only token for the drive-backup project; hosts use it to back up to Google Drive (ansible/tasks/drive-backup.yml)."
-
 # --- Logins and recovery keys in your vault ---------------------------------
 # Only offered when what's in Secrets Manager changed since the last copy on
 # this computer (bws-kit vault-sync --is-current reads no vault).

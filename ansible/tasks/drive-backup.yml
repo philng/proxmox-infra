@@ -3,14 +3,14 @@
 # Imported by a playbook; runs as root. Safe to re-run.
 #
 # Installs bws-kit and drive-backup (and the bws and rclone they pin) for
-# root, at the versions in group_vars/all/tools.yml, and saves the read-only
-# access token of the drive-backup machine account (Bitwarden secret
-# drive-backup/reader-token, asked for by scripts/setup-bitwarden.sh) in
-# /root/.config/drive-backup/bws.env (mode 600). That token can read only the
-# drive-backup project, so the host never sees this repo's other secrets.
+# root, at the versions in group_vars/all/tools.yml, and copies this repo's
+# own Bitwarden access token (BWS_ACCESS_TOKEN from .env, loaded by
+# scripts/load-secrets.sh) to /root/.config/drive-backup/bws.env (mode 600).
+# Its machine account must be able to read the drive-backup project
+# (scripts/drive-backup-setup.sh with the same token makes sure of that).
+# The token can expire: after a new one, re-run the playbook (docs/BACKUPS.md).
 #
-# Sets drive_backup_ready: true once the token is there. Without it the
-# tools are still installed and the host's backups stay local.
+# Sets drive_backup_ready: true once the token is there.
 
 - name: Tools drive-backup needs
   ansible.builtin.apt:
@@ -50,28 +50,27 @@
     state: directory
     mode: "0700"
 
-- name: Read-only access token for the drive-backup project
+- name: Bitwarden access token for drive-backup (this repo's own)
   ansible.builtin.copy:
     dest: /root/.config/drive-backup/bws.env
     mode: "0600"
     content: |
       # Written by proxmox-infra (ansible/tasks/drive-backup.yml). Don't edit here.
-      # A machine account that can only read the drive-backup project.
-      BWS_ACCESS_TOKEN="{{ lookup('bitwarden.secrets.lookup', drive_backup_token_id) }}"
+      # This repo's machine-account token; re-run the playbook after replacing it.
+      BWS_ACCESS_TOKEN="{{ drive_backup_token }}"
       {% if drive_backup_server_url %}
       BWS_SERVER_URL="{{ drive_backup_server_url }}"
       {% endif %}
-  when: drive_backup_token_id | default('') | length > 0
+  when: drive_backup_token | length > 0
   no_log: true
 
 - name: Is Drive backup ready on this host?
   ansible.builtin.set_fact:
-    drive_backup_ready: "{{ drive_backup_token_id | default('') | length > 0 }}"
+    drive_backup_ready: "{{ drive_backup_token | length > 0 }}"
 
 - name: No Drive backup yet
   ansible.builtin.debug:
     msg: >-
-      Backups on {{ inventory_hostname }} stay local: Bitwarden has no
-      drive-backup/reader-token yet. Run scripts/setup-bitwarden.sh (docs/BACKUPS.md),
-      then scripts/apply.sh and this playbook again.
+      {{ inventory_hostname }} won't copy backups to Google Drive: BWS_ACCESS_TOKEN
+      isn't loaded. Run `source scripts/load-secrets.sh`, then this playbook again.
   when: not drive_backup_ready

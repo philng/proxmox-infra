@@ -10,7 +10,6 @@
 #   haos/home-location, haos/api-token  optional, for playbooks/haos.yml
 #   machine-setup/ghcr-token  pulls machine-setup's private image (fedora.yml)
 #   tandoor/fdc-api-key      optional, USDA FoodData Central key (docs/TANDOOR.md)
-#   drive-backup/reader-token  read-only token for Drive backups (docs/BACKUPS.md)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key
