@@ -12,8 +12,8 @@
 #   - Its settings in /etc/tandoor/tandoor.env (mode 0600, from Bitwarden).
 #   - Your login (admin_user, password tandoor/admin-password) and its space.
 #   - A nightly backup: database dump + photos in /var/backups/tandoor,
-#     copied (encrypted) to Google Drive with drive-backup once Bitwarden has
-#     drive-backup/reader-token (ansible/tasks/drive-backup.yml).
+#     and a weekly encrypted copy of the newest one to Google Drive with
+#     drive-backup, using this repo's Bitwarden token (tasks/drive-backup.yml).
 #   - On your tailnet with HTTPS (tailscale serve, never Funnel), once
 #     playbooks/tailscale.yml has joined it.
 # Nutrition data is a separate, on-demand step: playbooks/tandoor-nutrition.yml.
@@ -175,9 +175,7 @@
           #!/bin/sh
           # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
           # Dumps Tandoor's database and packs its photos into {{ tandoor_backup_dir }},
-          # and deletes backups older than {{ tandoor_backup_keep_days }} days. Then
-          # copies them, encrypted, to Google Drive ({{ tandoor_drive_folder }}) and
-          # deletes copies there older than {{ tandoor_drive_keep_days }} days.
+          # and deletes backups older than {{ tandoor_backup_keep_days }} days.
           # Restore: docs/TANDOOR.md.
           set -eu
           dir={{ tandoor_backup_dir }}
@@ -190,16 +188,39 @@
           mv "$dir/tandoor-media-$stamp.tar.gz.part" "$dir/tandoor-media-$stamp.tar.gz"
           find "$dir" -maxdepth 1 -type f -name 'tandoor-*' -mtime +{{ tandoor_backup_keep_days }} -delete
           echo "Backed up to $dir (tandoor-*-$stamp)"
-          {% if drive_backup_ready %}
-          # Google Drive: read-only Bitwarden token in /root/.config/drive-backup.
+
+    - name: Weekly Google Drive copy script
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/tandoor-drive-copy
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
+          # Copies the newest local backup (database dump and photos), encrypted,
+          # to Google Drive ({{ tandoor_drive_folder }}) with drive-backup, and deletes
+          # copies there older than {{ tandoor_drive_keep_days }} days. docs/BACKUPS.md.
+          set -eu
+          fail() {
+            echo "ERROR: $1 The local backups are fine." >&2
+            echo "If Bitwarden refused the access token, it expired or was replaced:" >&2
+            echo "run scripts/setup-bitwarden.sh, then playbooks/tandoor.yml (docs/BACKUPS.md)." >&2
+            exit 1
+          }
+          {% if not drive_backup_ready %}
+          fail "playbooks/tandoor.yml ran without the Bitwarden token, so nothing goes to Google Drive."
+          {% endif %}
+          dir={{ tandoor_backup_dir }}
+          db=$(ls -1t "$dir"/tandoor-db-*.dump 2>/dev/null | head -1)
+          [ -n "$db" ] || fail "no local backup in $dir to copy."
+          stamp=${db##*/tandoor-db-}
+          stamp=${stamp%.dump}
           export BWS_KIT_SERVICE=drive-backup DRIVE_BACKUP_FOLDER={{ tandoor_drive_folder }}
           export DRIVE_BACKUP_TIMEOUT=1800 PATH="/root/.local/bin:$PATH"
-          drive-backup put "$dir/tandoor-db-$stamp.dump"
-          drive-backup put "$dir/tandoor-media-$stamp.tar.gz"
-          drive-backup rclone delete backup: --min-age {{ tandoor_drive_keep_days }}d --include 'tandoor-*'
-          {% else %}
-          echo "Not copied to Google Drive: no drive-backup/reader-token in Bitwarden yet (docs/BACKUPS.md)."
-          {% endif %}
+          drive-backup put "$db" || fail "uploading $db failed."
+          drive-backup put "$dir/tandoor-media-$stamp.tar.gz" || fail "uploading the photos failed."
+          drive-backup rclone delete backup: --min-age {{ tandoor_drive_keep_days }}d --include 'tandoor-*' \
+            || fail "deleting old copies on Drive failed."
+          echo "Copied tandoor-*-$stamp to Google Drive ({{ tandoor_drive_folder }})"
 
     - name: Nightly backup service and timer
       ansible.builtin.copy:
@@ -230,18 +251,43 @@
 
             [Install]
             WantedBy=timers.target
+        - name: tandoor-drive-copy.service
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
+            [Unit]
+            Description=Copy the newest Tandoor backup to Google Drive
+            After=network-online.target tandoor-backup.service
+            Wants=network-online.target
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/tandoor-drive-copy
+        - name: tandoor-drive-copy.timer
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/tandoor.yml).
+            [Unit]
+            Description=Weekly Tandoor copy to Google Drive
+
+            [Timer]
+            OnCalendar={{ tandoor_drive_schedule }}
+            RandomizedDelaySec=15m
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
       loop_control:
         label: "{{ item.name }}"
       register: tandoor_backup_units
 
     # Not a handler: flushing handlers here would also run "Restart tandoor"
     # before tandoor.service exists on a fresh container.
-    - name: The backup timer is on
+    - name: The backup timers are on
       ansible.builtin.systemd_service:
-        name: tandoor-backup.timer
+        name: "{{ item }}"
         state: started
         enabled: true
         daemon_reload: "{{ tandoor_backup_units is changed }}"
+      loop: [tandoor-backup.timer, tandoor-drive-copy.timer]
       when: not ansible_check_mode
 
     # --- The Tandoor container ------------------------------------------------

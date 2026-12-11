@@ -295,12 +295,6 @@ resource "local_file" "ansible_bitwarden_ids" {
             fdc_api_key = lookup(local.bw_secret_ids, "tandoor/fdc-api-key", null)
           }
 
-          # Saved by scripts/setup-bitwarden.sh: the drive-backup machine
-          # account's read-only token (ansible/tasks/drive-backup.yml).
-          drive_backup = {
-            reader_token = lookup(local.bw_secret_ids, "drive-backup/reader-token", null)
-          }
-
           samba = {
             for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }
           }

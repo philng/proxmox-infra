@@ -554,11 +554,12 @@ fi
 ts tandoor/fdc-api-key "USDA FoodData Central API key for Tandoor (https://fdc.nal.usda.gov/api-key-signup, see docs/TANDOOR.md)" \
   "Tandoor Recipes' key for USDA FoodData Central nutrition lookups (docs/TANDOOR.md)."
 
-# The token hosts use to copy their backups to Google Drive (drive-backup).
-# A machine account with only "Can read" on the drive-backup project, so a
-# host never sees this project's secrets (docs/BACKUPS.md).
-ts drive-backup/reader-token "Access token of the drive-backup-hosts machine account (read-only on the drive-backup project, see docs/BACKUPS.md)" \
-  "Read-only token for the drive-backup project; hosts use it to back up to Google Drive (ansible/tasks/drive-backup.yml)."
+# The bw CLI's old login folder from before bws-kit (vault-sync keeps its
+# own in ~/.config/proxmox-infra/bw-cli). Nothing reads it any more.
+if [[ -d "$repo/.bw-cli" ]]; then
+  rm -rf -- "$repo/.bw-cli"
+  step "Removed the unused .bw-cli/ folder"
+fi
 
 # --- Logins and recovery keys in your vault ---------------------------------
 # Only offered when what's in Secrets Manager changed since the last copy on

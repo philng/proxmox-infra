@@ -24,7 +24,8 @@ drive_backup_tools:
     version: "{{ drive_backup_version }}"
     sha256: "{{ drive_backup_sha256 }}"
     install_sha256: "{{ drive_backup_install_sha256 }}"
-# Secret ID of drive-backup/reader-token (tofu writes bitwarden_ids.yml).
-drive_backup_token_id: "{{ ((bitwarden_ids | default({})).drive_backup | default({})).reader_token | default('', true) }}"
+# This repo's own token (.env, loaded by scripts/load-secrets.sh). It
+# expires: after a new one, re-run the playbooks that use it.
+drive_backup_token: "{{ lookup('ansible.builtin.env', 'BWS_ACCESS_TOKEN') }}"
 # bitwarden.eu accounts: the same server as this repo's own token.
 drive_backup_server_url: "{{ lookup('ansible.builtin.env', 'BWS_SERVER_URL') }}"
