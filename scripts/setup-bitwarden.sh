@@ -12,7 +12,8 @@
 #   1. an organization with Secrets Manager turned on (the free plan is fine)
 #   2. a machine account with an access token
 # This script does everything else:
-#   - asks for the access token and saves it to .env (mode 600)
+#   - asks for the access token and saves it to .env (mode 600), and for a
+#     new one if Bitwarden refuses the saved token (revoked or expired)
 #   - creates the "proxmox-infra" project (the machine account gets access
 #     to projects it creates) and saves the organization ID to .env
 #   - generates tofu/state-passphrase
@@ -115,8 +116,18 @@ if [[ -z "$token" ]]; then
 fi
 export BWS_ACCESS_TOKEN="$token"
 
-bws project list --output json >/dev/null 2>&1 \
-  || die "Bitwarden rejected the access token (wrong token, or EU account without --eu)"
+# A saved token that Bitwarden now refuses (revoked or expired) is replaced:
+# ask for a new one instead of stopping, so .env never needs a hand edit.
+if ! bws project list --output json >/dev/null 2>&1; then
+  step "Bitwarden rejected the saved access token (revoked, expired, or EU account without --eu)"
+  echo "Secrets Manager > Machine accounts > proxmox-infra > Access tokens > Create."
+  token=$(ask_secret "Paste a new access token")
+  [[ -n "$token" ]] || die "no token given"
+  export BWS_ACCESS_TOKEN="$token"
+  bws project list --output json >/dev/null 2>&1 \
+    || die "Bitwarden rejected that token too (wrong token, or EU account without --eu)"
+  env_set BWS_ACCESS_TOKEN "$token"
+fi
 step "Access token works"
 
 # --- Tailnet name and Proxmox endpoint (not secret) ------------------------
