@@ -34,6 +34,9 @@
   loop: "{{ drive_backup_tools }}"
   loop_control:
     label: "{{ item.name }} {{ item.version }}"
+  # A dry run (--check) doesn't create the folder above, so the download
+  # would fail there; the install step below is skipped in a dry run too.
+  when: not ansible_check_mode
 
 - name: Install bws-kit and drive-backup for root
   ansible.builtin.command:
