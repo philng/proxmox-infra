@@ -141,6 +141,13 @@ VIA_LAN=1 ansible-playbook playbooks/app-config.yml --limit adguard --diff
   (`--check --diff` shows exactly what).
 - If AdGuard lives somewhere other than `/opt/AdGuardHome`, add
   `-e adguard_dir=/path`.
+- **Speed settings:** two Cloudflare upstreams (`1.1.1.2`, `1.0.0.2`)
+  queried in parallel with a 3 s timeout, so one lost packet never stalls a
+  page; optimistic caching, so expired names answer instantly while they
+  refresh; and no rate limit, because AdGuard counts a whole /24 as one
+  client and silently drops queries over the limit, which shows up as pages
+  that hang for a few seconds before loading. AdGuard is only reachable
+  from the LAN, so the limit protects nothing.
 
 ## On a freshly built container
 
