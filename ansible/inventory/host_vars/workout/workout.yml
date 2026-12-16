@@ -1,0 +1,89 @@
+# Speediance MCP + Claude Code (CT 103), set up by playbooks/workout.yml.
+# See docs/WORKOUT.md.
+
+# The account Claude Code and the MCP server run as. No sudo: a Claude
+# session driven from your phone can't change the container.
+workout_user: coach
+# Claude Code's working folder. Remote Control sessions start here. Not the
+# home folder itself: Claude Code doesn't save workspace trust for that.
+workout_dir: /home/coach/workout
+
+# speediance-mcp (https://github.com/labatt/speediance-mcp), pinned to a
+# commit. To update: put a newer commit here and run playbooks/workout.yml.
+# It's a young, unofficial project on Speediance's private API: read its
+# commits before bumping.
+speediance_mcp_repo: https://github.com/labatt/speediance-mcp
+speediance_mcp_version: 8956b013105edf0eac3e9565261c1b6aad6636e5
+speediance_mcp_venv: /opt/speediance-mcp
+
+# Speediance allows one signed-in session per client type; a new sign-in
+# with a type signs out whatever used it. The phone app is `phone`, the Gym
+# Monster `gym-monster`; `bike` is speediance-mcp's default, so other tools
+# (GM Manager among them, possibly) may use it. `nano` is free unless you
+# own a Gym Nano. Changing this signs in again with the new type.
+speediance_client_type: nano
+speediance_region: Global # or EU
+speediance_device_type: 1 # 1 = Gym Monster, 2 = Gym Pal
+
+# Coaching memory to import (facts, ★/⊘ marks, preferences), e.g. the
+# export from GM Manager. Normally it's speediance/coaching-import in
+# Bitwarden (scripts/workout-setup.sh puts it there); this git-ignored file
+# is only used when Bitwarden has none. Imported every run; facts already
+# there are skipped, so re-running adds nothing.
+workout_import_file: "{{ playbook_dir }}/../files/apps/workout/coaching-import.json"
+
+# Claude Code from Anthropic's signed apt repository. stable is about a week
+# behind latest and skips releases with big regressions. It updates with
+# the other packages (playbooks/updates.yml).
+claude_code_channel: stable
+# The signing key's fingerprint (code.claude.com/docs/en/setup). The
+# playbook refuses a key that doesn't match.
+claude_code_key_fingerprint: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE # gitleaks:allow (public key fingerprint)
+
+# Remote Control: the session list name at claude.ai/code and in the Claude
+# app, and the permission mode sessions start in (default = asks before
+# anything not allowed in /etc/claude-code/managed-settings.json).
+workout_rc_name: Workout coach
+workout_rc_permission_mode: default
+
+# speediance-mcp tools Claude may use without asking. The rest (deleting a
+# workout or an off-machine day, unscheduling) ask first.
+workout_mcp_allowed_tools:
+  - check_connection
+  - get_calendar
+  - get_session_detail
+  - get_heart_rate
+  - get_training_stats
+  - get_athlete_snapshot
+  - get_strength_profile
+  - get_muscle_balance
+  - compare_sessions
+  - suggest_load
+  - list_exercises
+  - get_exercise
+  - list_accessories
+  - get_exercise_history
+  - list_my_workouts
+  - get_workout
+  - browse_programs
+  - get_preferences
+  - list_facts
+  - get_off_machine_log
+  - create_workout
+  - update_workout
+  - schedule_workout
+  - mark_exercise
+  - set_preferences
+  - remember_fact
+  - forget_fact
+  - import_facts
+  - log_off_machine_workout
+
+# Nightly copy of the coaching memory (SQLite) in workout_backup_dir; older
+# ones are deleted. Once a week the newest also goes, encrypted, to Google
+# Drive with drive-backup (docs/BACKUPS.md). systemd calendar syntax.
+workout_backup_dir: /var/backups/workout
+workout_backup_keep_days: 30
+workout_drive_folder: Backups/workout
+workout_drive_schedule: Sun *-*-* 04:45
+workout_drive_keep_days: 120

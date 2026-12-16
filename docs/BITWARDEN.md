@@ -26,6 +26,8 @@ repo's token stays apart from any other bws-kit login of yours. Handy by hand:
 | `machine-setup/ghcr-token` | you, via setup-bitwarden.sh | GitHub read:packages token for the Fedora CoreOS VM's private images: machine-setup's and sideout-autoregister's |
 | `haos/backup-encryption-key` | you, via setup-bitwarden.sh | restoring Home Assistant backups |
 | `tandoor/admin-password`, `db-password`, `secret-key` | tofu | Tandoor Recipes login, its database and Django key (`playbooks/tandoor.yml`) |
+| `speediance/email`, `speediance/password` | you, via setup-bitwarden.sh (or workout-setup.sh) | speediance-mcp's Speediance sign-in on the workout container ([WORKOUT.md](WORKOUT.md)) |
+| `speediance/coaching-import` | workout-setup.sh, from the GM Manager export | coaching memory `playbooks/workout.yml` imports into speediance-mcp |
 | `tandoor/fdc-api-key` | you, optional, via setup-bitwarden.sh | USDA FoodData Central lookups in Tandoor ([TANDOOR.md](TANDOOR.md)) |
 | `bitwarden/vault-client-id`, `-secret` | you, via setup-bitwarden.sh | your personal API key, for `scripts/vault-logins.sh` |
 

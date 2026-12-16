@@ -2,7 +2,7 @@
 
 ## On their own: security updates
 
-Every day the Proxmox host and the containers (fileserver, adguard, tandoor) install
+Every day the Proxmox host and the containers (fileserver, adguard, tandoor, workout) install
 security updates from Debian's security archive (Debian's
 `unattended-upgrades`). Proxmox's own packages and normal upgrades are left
 for you. Nothing reboots. `proxmox-host.yml`, `lxc-guests.yml` and
@@ -31,6 +31,11 @@ ansible-playbook playbooks/updates.yml
   version and run `playbooks/tandoor.yml`: it backs up the database and
   photos, then pulls the new image, and Tandoor migrates its database as it
   starts ([TANDOOR.md](TANDOOR.md)).
+- **Claude Code** on the workout container comes from Anthropic's apt
+  repository, so the package upgrade above updates it. **speediance-mcp**
+  is pinned (`speediance_mcp_version` in
+  `ansible/inventory/host_vars/workout/workout.yml`): bump the commit and run
+  `playbooks/workout.yml` ([WORKOUT.md](WORKOUT.md#updating)).
 - **Container template:** the newest Debian build, so a rebuilt container
   starts current. Running containers aren't touched.
 

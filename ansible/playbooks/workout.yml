@@ -1,0 +1,499 @@
+# Speediance MCP + Claude Code in CT 103 (tofu/workout.tf). See docs/WORKOUT.md.
+#   source scripts/load-secrets.sh && cd ansible
+#   VIA_LAN=1 ansible-playbook playbooks/workout.yml --check --diff
+#   VIA_LAN=1 ansible-playbook playbooks/workout.yml --diff
+# or, for the whole thing including the two sign-ins that need you:
+#   scripts/workout-setup.sh
+#
+# Inside the container:
+#   - The account `coach` (workout_user), no sudo.
+#   - speediance-mcp in a virtualenv, pinned to a commit
+#     (inventory/host_vars/workout/workout.yml), on PATH for everyone.
+#   - Its Speediance sign-in, from speediance/email and speediance/password
+#     in Bitwarden, with a client type nothing else uses (no tug of war with
+#     the phone app, the machine or GM Manager). Only when it isn't signed in
+#     yet, or signed in as someone or something else.
+#   - Coaching memory imported from speediance/coaching-import in Bitwarden
+#     (the GM Manager export; scripts/workout-setup.sh stores it), or from the
+#     git-ignored ansible/files/apps/workout/coaching-import.json.
+#   - Claude Code from Anthropic's signed apt repository, with speediance-mcp
+#     added as a local (stdio) MCP server. Nothing listens on any port.
+#   - A Remote Control server (systemd service claude-remote-control) so
+#     you can use it from claude.ai and the Claude app. It's an outbound
+#     connection; it starts once Claude Code is signed in
+#     (scripts/workout-setup.sh walks you through that).
+#   - A nightly copy of the coaching memory in /var/backups/workout, and a
+#     weekly encrypted copy to Google Drive (tasks/drive-backup.yml).
+#
+# Safe to re-run: nothing changes when nothing in the repo or Bitwarden did.
+
+- name: Speediance MCP and Claude Code
+  hosts: workout
+  vars:
+    workout_bw: "{{ (bitwarden_ids | default({})).speediance | default({}) }}"
+    workout_home: "/home/{{ workout_user }}"
+    workout_has_login: >-
+      {{ (workout_bw.email | default('') | length > 0) and (workout_bw.password | default('') | length > 0) }}
+    workout_mcp: /usr/local/bin/speediance-mcp
+    workout_python: "{{ speediance_mcp_venv }}/bin/python3"
+    workout_marker: "{{ speediance_mcp_venv }}/.proxmox-infra-version"
+    workout_claude_credentials: "{{ workout_home }}/.claude/.credentials.json"
+  handlers:
+    - name: Restart Remote Control
+      ansible.builtin.systemd_service:
+        name: claude-remote-control
+        state: restarted
+        daemon_reload: true
+      when: not ansible_check_mode
+  tasks:
+    - name: Packages
+      ansible.builtin.apt:
+        name: [python3, python3-venv, git, curl, gpg, sqlite3, ca-certificates, ripgrep]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: The coach account (no sudo)
+      ansible.builtin.user:
+        name: "{{ workout_user }}"
+        shell: /bin/bash
+        create_home: true
+        password_lock: true
+
+    - name: Claude Code's working folder
+      ansible.builtin.file:
+        path: "{{ workout_dir }}"
+        state: directory
+        owner: "{{ workout_user }}"
+        group: "{{ workout_user }}"
+        mode: "0750"
+
+    # --- Claude Code ----------------------------------------------------------
+
+    - name: Folder for apt keys
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Claude Code's signing key
+      ansible.builtin.get_url:
+        url: https://downloads.claude.ai/keys/claude-code.asc
+        dest: /etc/apt/keyrings/claude-code.asc
+        mode: "0644"
+      register: workout_key
+
+    - name: Read the key's fingerprint
+      ansible.builtin.command: gpg --show-keys --with-colons /etc/apt/keyrings/claude-code.asc
+      register: workout_key_info
+      changed_when: false
+      check_mode: false
+      failed_when: false
+
+    - name: The key must be Anthropic's
+      ansible.builtin.assert:
+        that: workout_key_info.stdout is search('(?m)^fpr:+' ~ claude_code_key_fingerprint ~ ':')
+        fail_msg: >-
+          /etc/apt/keyrings/claude-code.asc isn't the Claude Code release key
+          ({{ claude_code_key_fingerprint }}). Not adding the repository.
+        quiet: true
+      when: not (ansible_check_mode and workout_key is changed)
+
+    - name: Claude Code's apt repository ({{ claude_code_channel }})
+      ansible.builtin.deb822_repository:
+        name: claude-code
+        types: deb
+        uris: "https://downloads.claude.ai/claude-code/apt/{{ claude_code_channel }}"
+        suites: "{{ claude_code_channel }}"
+        components: main
+        signed_by: /etc/apt/keyrings/claude-code.asc
+      register: workout_repo
+
+    - name: Install Claude Code
+      ansible.builtin.apt:
+        name: claude-code
+        state: present
+        update_cache: "{{ workout_repo is changed }}"
+      when: not (ansible_check_mode and workout_repo is changed)
+
+    - name: Folder for Claude Code's managed settings
+      ansible.builtin.file:
+        path: /etc/claude-code
+        state: directory
+        mode: "0755"
+
+    # Managed settings win over the account's own, and Claude Code never writes
+    # here, so this file stays exactly what the repo says.
+    - name: Claude Code settings (which speediance tools need no prompt)
+      ansible.builtin.copy:
+        dest: /etc/claude-code/managed-settings.json
+        mode: "0644"
+        content: "{{ workout_settings | to_nice_json }}\n"
+      vars:
+        workout_settings:
+          permissions:
+            allow: "{{ workout_mcp_allowed_tools | map('regex_replace', '^', 'mcp__speediance__') | list }}"
+      notify: Restart Remote Control
+
+    - name: Instructions for the coach sessions
+      ansible.builtin.copy:
+        dest: "{{ workout_dir }}/CLAUDE.md"
+        owner: "{{ workout_user }}"
+        group: "{{ workout_user }}"
+        mode: "0644"
+        content: |
+          <!-- Written by proxmox-infra (ansible/playbooks/workout.yml). Don't edit here. -->
+          # Workout coach
+
+          This machine runs the Speediance MCP server (`speediance` tools, labatt/speediance-mcp)
+          for my Speediance Gym Monster. Use it for anything about my training.
+
+          - Call `check_connection` first. If it fails, tell me to run `scripts/workout-setup.sh`
+            in proxmox-infra (it signs in again from Bitwarden) and stop.
+          - Before planning, building or advising on a workout, read `get_preferences` (or
+            `get_athlete_snapshot`) and respect it: hard constraints, avoided exercises, my goal,
+            training days, and the per-exercise notes (facts scoped `exercise:<groupId>`).
+          - Save lasting facts I tell you with `remember_fact`; use `set_preferences` for load
+            anchors and equipment, `mark_exercise` for ★/⊘.
+          - Weights are in my account's display unit; never convert or ask.
+          - `history` is machine-only. Count off-machine training (`get_off_machine_log`, and
+            Strava if it's connected) before judging how fresh I am.
+
+    # --- speediance-mcp -------------------------------------------------------
+
+    - name: Which speediance-mcp version is installed?
+      ansible.builtin.slurp:
+        src: "{{ workout_marker }}"
+      register: workout_installed
+      failed_when: false
+
+    - name: Install speediance-mcp {{ speediance_mcp_version[:12] }}
+      when: (workout_installed.content | default('') | b64decode | trim) != speediance_mcp_version
+      block:
+        - name: Virtualenv for speediance-mcp
+          ansible.builtin.command:
+            cmd: python3 -m venv {{ speediance_mcp_venv }}
+            creates: "{{ speediance_mcp_venv }}/bin/python3"
+
+        - name: Install speediance-mcp from its pinned commit
+          ansible.builtin.command: >-
+            {{ speediance_mcp_venv }}/bin/pip install --quiet --upgrade
+            git+{{ speediance_mcp_repo }}@{{ speediance_mcp_version }}
+          changed_when: true
+          notify: Restart Remote Control
+
+        - name: Remember the installed version
+          ansible.builtin.copy:
+            dest: "{{ workout_marker }}"
+            content: "{{ speediance_mcp_version }}\n"
+            mode: "0644"
+
+    - name: Put speediance-mcp on PATH
+      ansible.builtin.file:
+        src: "{{ speediance_mcp_venv }}/bin/speediance-mcp"
+        dest: "{{ workout_mcp }}"
+        state: link
+        force: true
+        follow: false
+
+    # --- Speediance sign-in ---------------------------------------------------
+
+    - name: Is speediance-mcp signed in?
+      ansible.builtin.command: runuser -u {{ workout_user }} -- {{ workout_mcp }} status
+      register: workout_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Work out whether to sign in
+      ansible.builtin.set_fact:
+        workout_signin_needed: >-
+          {{ workout_status.rc | default(1) != 0
+             or (workout_status.stdout | default('')) is not search('(?m)^Client type: ' ~ speediance_client_type ~ '$')
+             or (workout_has_login | bool
+                 and (workout_status.stdout | default('') | lower) is not search('(?m)^account: '
+                      ~ (lookup('bitwarden.secrets.lookup', workout_bw.email) | lower | regex_escape) ~ '$')) }}
+      no_log: true
+
+    # stdin is the password (getpass reads it when there's no terminal). Never logged.
+    - name: Sign in to Speediance (client type {{ speediance_client_type }})
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ workout_user }}"
+          - --
+          - "{{ workout_mcp }}"
+          - login
+          - --email
+          - "{{ lookup('bitwarden.secrets.lookup', workout_bw.email) }}"
+          - --client-type
+          - "{{ speediance_client_type }}"
+          - --region
+          - "{{ speediance_region }}"
+          - --device-type
+          - "{{ speediance_device_type }}"
+        stdin: "{{ lookup('bitwarden.secrets.lookup', workout_bw.password) }}"
+      when: workout_signin_needed | bool and workout_has_login | bool
+      changed_when: true
+      no_log: true
+      notify: Restart Remote Control
+
+    - name: Speediance isn't signed in
+      ansible.builtin.debug:
+        msg: >-
+          speediance-mcp isn't signed in and Bitwarden has no speediance/email and
+          speediance/password. Run scripts/workout-setup.sh (it asks for them once),
+          or scripts/setup-bitwarden.sh, then this playbook again.
+      when: workout_signin_needed | bool and not workout_has_login | bool
+
+    # --- Coaching memory import -----------------------------------------------
+
+    - name: Is there a coaching memory file to import?
+      ansible.builtin.stat:
+        path: "{{ workout_import_file }}"
+      delegate_to: localhost
+      become: false
+      register: workout_import
+
+    - name: Import coaching memory
+      when: workout_bw.coaching_import | default('') | length > 0 or workout_import.stat.exists
+      block:
+        # Bitwarden first, so a rebuilt container gets it with no file around.
+        - name: Copy the coaching memory over
+          ansible.builtin.copy:
+            content: >-
+              {{ lookup('bitwarden.secrets.lookup', workout_bw.coaching_import)
+                 if workout_bw.coaching_import | default('') | length > 0
+                 else lookup('ansible.builtin.file', workout_import_file) }}
+            dest: "{{ workout_home }}/.coaching-import.json"
+            owner: "{{ workout_user }}"
+            group: "{{ workout_user }}"
+            mode: "0600"
+          no_log: true
+
+        - name: Import script
+          ansible.builtin.copy:
+            src: files/speediance-import.py
+            dest: /usr/local/lib/speediance-import.py
+            mode: "0644"
+
+        - name: Import it (facts already there are skipped)
+          ansible.builtin.command:
+            argv:
+              - runuser
+              - -u
+              - "{{ workout_user }}"
+              - --
+              - "{{ workout_python }}"
+              - -I
+              - /usr/local/lib/speediance-import.py
+              - "{{ workout_home }}/.coaching-import.json"
+          register: workout_imported
+          changed_when: (workout_imported.stdout | from_json).changed
+          when: not ansible_check_mode
+
+        - name: What was imported
+          ansible.builtin.debug:
+            msg: "{{ workout_imported.stdout | from_json }}"
+          when: workout_imported.stdout is defined
+
+    # --- speediance-mcp in Claude Code ----------------------------------------
+
+    - name: Is speediance-mcp in Claude Code?
+      ansible.builtin.command: runuser -u {{ workout_user }} -- claude mcp get speediance
+      args:
+        chdir: "{{ workout_dir }}"
+      register: workout_mcp_listed
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Add speediance-mcp to Claude Code (local stdio, every folder)
+      ansible.builtin.command:
+        cmd: runuser -u {{ workout_user }} -- claude mcp add --scope user speediance -- {{ workout_mcp }}
+        chdir: "{{ workout_dir }}"
+      when: workout_mcp_listed.rc != 0
+      changed_when: true
+      notify: Restart Remote Control
+
+    # --- Backups --------------------------------------------------------------
+
+    - name: Drive backup (drive-backup)
+      ansible.builtin.import_tasks: ../tasks/drive-backup.yml
+
+    - name: Backup script
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/workout-backup
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Installed by proxmox-infra (ansible/playbooks/workout.yml).
+          # Copies speediance-mcp's coaching memory (facts, marks, preferences,
+          # off-machine log) to {{ workout_backup_dir }}, and deletes copies older
+          # than {{ workout_backup_keep_days }} days. Restore: docs/WORKOUT.md.
+          set -eu
+          dir={{ workout_backup_dir }}
+          db={{ workout_home }}/.config/speediance-mcp/speediance-mcp.db
+          stamp=$(date +%Y-%m-%d-%H%M)
+          umask 077
+          mkdir -p "$dir"
+          if [ ! -f "$db" ]; then
+            echo "No coaching memory yet ($db); nothing to back up."
+            exit 0
+          fi
+          sqlite3 "$db" ".backup '$dir/workout-memory-$stamp.db.part'"
+          mv "$dir/workout-memory-$stamp.db.part" "$dir/workout-memory-$stamp.db"
+          find "$dir" -maxdepth 1 -type f -name 'workout-*' -mtime +{{ workout_backup_keep_days }} -delete
+          echo "Backed up to $dir/workout-memory-$stamp.db"
+
+    - name: Weekly Google Drive copy script
+      ansible.builtin.copy:
+        dest: /usr/local/sbin/workout-drive-copy
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Installed by proxmox-infra (ansible/playbooks/workout.yml).
+          # Copies the newest local backup, encrypted, to Google Drive
+          # ({{ workout_drive_folder }}) with drive-backup, and deletes copies there
+          # older than {{ workout_drive_keep_days }} days. docs/BACKUPS.md.
+          set -eu
+          fail() {
+            echo "ERROR: $1 The local backups are fine." >&2
+            echo "If Bitwarden refused the access token, it expired or was replaced:" >&2
+            echo "run scripts/setup-bitwarden.sh, then playbooks/workout.yml (docs/BACKUPS.md)." >&2
+            exit 1
+          }
+          {% if not drive_backup_ready %}
+          fail "playbooks/workout.yml ran without the Bitwarden token, so nothing goes to Google Drive."
+          {% endif %}
+          dir={{ workout_backup_dir }}
+          db=$(ls -1t "$dir"/workout-memory-*.db 2>/dev/null | head -1)
+          [ -n "$db" ] || { echo "No local backup in $dir yet; nothing to copy."; exit 0; }
+          export BWS_KIT_SERVICE=drive-backup DRIVE_BACKUP_FOLDER={{ workout_drive_folder }}
+          export DRIVE_BACKUP_TIMEOUT=900 PATH="/root/.local/bin:$PATH"
+          drive-backup put "$db" || fail "uploading $db failed."
+          drive-backup rclone delete backup: --min-age {{ workout_drive_keep_days }}d --include 'workout-*' \
+            || fail "deleting old copies on Drive failed."
+          echo "Copied ${db##*/} to Google Drive ({{ workout_drive_folder }})"
+
+    - name: Backup services and timers
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: workout-backup.service
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/workout.yml).
+            [Unit]
+            Description=Back up speediance-mcp's coaching memory
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/workout-backup
+        - name: workout-backup.timer
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/workout.yml).
+            [Unit]
+            Description=Nightly coaching memory backup
+
+            [Timer]
+            OnCalendar=*-*-* 03:45
+            RandomizedDelaySec=15m
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+        - name: workout-drive-copy.service
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/workout.yml).
+            [Unit]
+            Description=Copy the newest coaching memory backup to Google Drive
+            After=network-online.target workout-backup.service
+            Wants=network-online.target
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/workout-drive-copy
+        - name: workout-drive-copy.timer
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/workout.yml).
+            [Unit]
+            Description=Weekly coaching memory copy to Google Drive
+
+            [Timer]
+            OnCalendar={{ workout_drive_schedule }}
+            RandomizedDelaySec=15m
+            Persistent=true
+
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+      register: workout_backup_units
+
+    - name: The backup timers are on
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+        daemon_reload: "{{ workout_backup_units is changed }}"
+      loop: [workout-backup.timer, workout-drive-copy.timer]
+      when: not ansible_check_mode
+
+    # --- Remote Control -------------------------------------------------------
+
+    # Waits for Claude Code's sign-in (ConditionPathExists): until then it's
+    # enabled but doesn't start. scripts/workout-setup.sh does the sign-in and
+    # the one-time trust and Remote Control prompts, then starts it.
+    - name: Remote Control service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/claude-remote-control.service
+        mode: "0644"
+        content: |
+          # Installed by proxmox-infra (ansible/playbooks/workout.yml).
+          # Serves Claude Code sessions in {{ workout_dir }} to claude.ai and the
+          # Claude app, over an outbound connection. Nothing listens here.
+          [Unit]
+          Description=Claude Code Remote Control ({{ workout_rc_name }})
+          Wants=network-online.target
+          After=network-online.target
+          ConditionPathExists={{ workout_claude_credentials }}
+
+          [Service]
+          User={{ workout_user }}
+          WorkingDirectory={{ workout_dir }}
+          ExecStart=/usr/bin/claude remote-control --name "{{ workout_rc_name }}" --spawn same-dir --permission-mode {{ workout_rc_permission_mode }}
+          Restart=always
+          RestartSec=30
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart Remote Control
+
+    - name: Is Claude Code signed in?
+      ansible.builtin.stat:
+        path: "{{ workout_claude_credentials }}"
+      register: workout_claude_login
+
+    - name: Remote Control runs at boot
+      ansible.builtin.systemd_service:
+        name: claude-remote-control
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Remote Control is running
+      ansible.builtin.systemd_service:
+        name: claude-remote-control
+        state: started
+      when: not ansible_check_mode and workout_claude_login.stat.exists
+
+    - name: Claude Code isn't signed in yet
+      ansible.builtin.debug:
+        msg: >-
+          Claude Code on {{ inventory_hostname }} isn't signed in, so Remote Control
+          is waiting. Run scripts/workout-setup.sh: it signs in (a browser link and a
+          code) and starts it.
+      when: not workout_claude_login.stat.exists

@@ -249,7 +249,7 @@ if ((!only_tofu)); then
     fi
     # LXCs are reached with `pct exec <id> -- <command>`, which runs a program,
     # not a shell, so check with a real executable (not the `command` builtin).
-    for h in fileserver adguard tandoor; do
+    for h in fileserver adguard tandoor workout; do
       if (cd ansible && VIA_LAN=$via_lan ansible "$h" -m ansible.builtin.raw -a '/usr/bin/python3 --version' -o >/dev/null 2>&1); then
         ok "Ansible reaches $h (python3 present)"
       else

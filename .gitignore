@@ -39,3 +39,6 @@ dns/hosts.json
 
 # Written by playbooks/vm-media.yml (your GitHub SSH keys, for tofu)
 .generated/
+
+# Coaching memory to import into speediance-mcp (personal; playbooks/workout.yml)
+ansible/files/apps/workout/*.json

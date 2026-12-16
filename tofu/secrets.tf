@@ -10,6 +10,8 @@
 #   haos/home-location, haos/api-token  optional, for playbooks/haos.yml
 #   machine-setup/ghcr-token  pulls machine-setup's private image (fedora.yml)
 #   tandoor/fdc-api-key      optional, USDA FoodData Central key (docs/TANDOOR.md)
+#   speediance/email, speediance/password  Speediance sign-in for speediance-mcp (docs/WORKOUT.md)
+#   speediance/coaching-import  coaching memory to import (JSON), saved by workout-setup.sh
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key

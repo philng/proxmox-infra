@@ -9,7 +9,7 @@
 variable "guest_credentials" {
   description = "Guests that get their own root password and SSH key. fedora joins automatically when fedora_enabled is true."
   type        = set(string)
-  default     = ["fileserver", "adguard", "tandoor"]
+  default     = ["fileserver", "adguard", "tandoor", "workout"]
 }
 
 variable "credential_rotation" {
@@ -293,6 +293,15 @@ resource "local_file" "ansible_bitwarden_ids" {
             secret_key     = bitwarden-secrets_secret.tandoor_secret_key.id
             # Optional, saved by scripts/setup-bitwarden.sh (docs/TANDOOR.md).
             fdc_api_key = lookup(local.bw_secret_ids, "tandoor/fdc-api-key", null)
+          }
+
+          # Saved by scripts/setup-bitwarden.sh or scripts/workout-setup.sh
+          # (playbooks/workout.yml signs speediance-mcp in with them).
+          speediance = {
+            email    = lookup(local.bw_secret_ids, "speediance/email", null)
+            password = lookup(local.bw_secret_ids, "speediance/password", null)
+            # Coaching memory to import (the GM Manager export), saved by workout-setup.sh.
+            coaching_import = lookup(local.bw_secret_ids, "speediance/coaching-import", null)
           }
 
           samba = {

@@ -1,0 +1,4 @@
+# The workout container has no bind mounts: the Speediance login, the
+# coaching memory and its backups stay on its own disk on local-lvm
+# (tofu/workout.tf).
+lxc_bind_mounts: []
