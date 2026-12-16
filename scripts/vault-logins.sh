@@ -24,6 +24,8 @@ case ${1:-} in
 esac
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091 # scripts/lib/ask.sh
+. "$repo/scripts/lib/ask.sh"
 cd "$repo"
 export PATH="$PATH:$HOME/.local/bin" BWS_KIT_SERVICE=proxmox-infra BWS_KIT_ENV_FILE="$repo/.env"
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -43,5 +45,8 @@ pve_lan=$(yaml_value pve_lan ansible/inventory/hosts.yml ansible/inventory/hosts
 [[ -n "$admin_user" ]] || die "admin_user not found in ansible/inventory/group_vars/all/users.yml"
 [[ -n "$pve_lan" ]] || die "pve_lan not found in ansible/inventory/hosts.yml"
 
+# The master password is typed, or comes from BW_PASSWORD.
+[[ "${1:-}" == --is-current || -n "${BW_PASSWORD:-}" ]] \
+  || ask_person "your Bitwarden master password, for copying logins into your vault"
 exec bws-kit vault-sync "$repo/scripts/vault-logins.json" \
   --var "admin_user=$admin_user" --var "pve_lan=$pve_lan" ${1:+"$1"}

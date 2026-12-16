@@ -64,6 +64,13 @@ repos:
         files: ^(ansible/|scripts/check-ansible\.sh$)
         pass_filenames: false
 
+      - id: prompts
+        name: no prompt waits for a missing terminal
+        language: system
+        entry: scripts/check-prompts.sh
+        files: ^scripts/
+        pass_filenames: false
+
       - id: storage-guards
         name: ZFS/storage guardrails
         language: system

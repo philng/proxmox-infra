@@ -29,6 +29,8 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091 # scripts/lib/ask.sh
+. "$repo/scripts/lib/ask.sh"
 tofu_dir="$repo/tofu"
 placeholder="local:vztmpl/imported-placeholder.tar.zst"
 # Container attributes tofu ignores besides the storage ones, because the
@@ -239,8 +241,7 @@ if [[ -n "$unexpected" ]]; then
 fi
 
 # --- 5. Apply (state only) -------------------------------------------------
-read -r -p "Plan is import-only. Record ${#imports[@]} guest(s) in state now? [y/N] " ok
-if [[ "$ok" =~ ^[Yy]$ ]]; then
+if ask_yn "Plan is import-only. Record ${#imports[@]} guest(s) in state now?" N; then
   tofu apply safe.tfplan
   rm -f imports.tf safe.tfplan
   echo "Done. Commit tofu/guests.tf (imports.tf was removed)."

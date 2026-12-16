@@ -14,6 +14,8 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091 # scripts/lib/ask.sh
+. "$repo/scripts/lib/ask.sh"
 # Load the Bitwarden secrets if this shell hasn't yet.
 if [[ -z "${TF_VAR_state_passphrase:-}" || -z "${BW_API_URL:-}" ]]; then
   # shellcheck disable=SC1091
@@ -86,8 +88,7 @@ if [[ -n "$guest_diff" ]]; then
 fi
 
 echo
-read -r -p "Apply exactly this plan? [y/N] " ok
-if [[ "$ok" =~ ^[Yy]$ ]]; then
+if ask_yn "Apply exactly this plan?" N; then
   approved="$changes"
   log=$(mktemp)
   trap 'rm -f "$log"' EXIT
