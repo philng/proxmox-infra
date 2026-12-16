@@ -195,9 +195,11 @@
         content: |
           # Managed by proxmox-infra (ansible/playbooks/claude-gate.yml)
           {% if claude_node_key | length > 0 %}
-          restrict,pty,{% if claude_gate_vm_address | trim | length > 0 %}from="{{ claude_gate_vm_address | trim }}",{% endif %}command="/usr/local/sbin/claude-gate" {{ claude_node_key }}
+          restrict,pty,{{ claude_from }}command="/usr/local/sbin/claude-gate" {{ claude_node_key }}
           {% endif %}
       vars:
+        claude_from: >-
+          {{ 'from="' ~ (claude_gate_vm_address | trim) ~ '",' if claude_gate_vm_address | trim | length > 0 else '' }}
         claude_node_key: >-
           {{ lookup('bitwarden.secrets.lookup', claude_bw.node_public_key) | trim
              if claude_bw.node_public_key | default('', true) | length > 0 else '' }}
