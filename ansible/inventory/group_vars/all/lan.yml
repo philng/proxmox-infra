@@ -17,6 +17,7 @@ guest_vlans:
   tandoor: 50
   workout: 50
   fedora: 50
+  claude-admin: 50
   haos: 20
 
 # Your trusted networks: the only ones allowed to use the file shares (and,
