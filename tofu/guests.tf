@@ -72,7 +72,7 @@ resource "proxmox_virtual_environment_container" "adguard" {
     enabled      = true
     firewall     = false
     host_managed = false
-    mac_address  = "BC:24:11:CE:71:5E"
+    mac_address  = local.guest_macs["adguard"]
     mtu          = 0
     name         = "eth0"
     rate_limit   = 0
@@ -167,7 +167,7 @@ resource "proxmox_virtual_environment_container" "fileserver" {
     enabled      = true
     firewall     = true
     host_managed = false
-    mac_address  = "BC:24:11:72:85:F0"
+    mac_address  = local.guest_macs["fileserver"]
     mtu          = 0
     name         = "eth0"
     rate_limit   = 0

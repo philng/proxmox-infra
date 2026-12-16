@@ -47,7 +47,7 @@ admin console that isn't here will be removed.
   end to prove you can still log in.
 
 To turn it on:
-1. Check `home_lan_cidrs` (lan.yml), `home_lan_gateway`, the VMIDs, the Lutron IP and
+1. Check `home_lan_cidrs` (home.yml), `home_lan_gateway`, the VMIDs, the Lutron IP (`haos_lan_peers`) and
    each guest's ports in `firewall.yml`.
 2. Make sure each guest's NIC has `firewall = true` (HAOS does already;
    imported guests get it from `guests.tf.example`), then apply tofu.
@@ -60,16 +60,18 @@ To turn it on:
 
 The Proxmox node stays on the home LAN (untagged) at its fixed address. Its
 bridge, vmbr0, is VLAN-aware, and each guest's network card is tagged onto a
-VLAN that UniFi defines. The repo knows (`ansible/inventory/group_vars/all/lan.yml`):
+VLAN that UniFi defines. The repo knows (`ansible/inventory/group_vars/all/lan.yml`, and
+the addresses and MACs in `home.yml` next to it, which is git-ignored; examples below are
+documentation addresses):
 
 | Setting | Value | Used for |
 |---|---|---|
-| `lan_gateway` | `192.168.50.1` | The guests' router, and AdGuard's lookups for `home.arpa` |
+| `lan_gateway` | e.g. `192.0.2.1` | The guests' router, and AdGuard's lookups for `home.arpa` |
 | `guest_vlans` | fileserver, AdGuard, Tandoor, workout, Fedora: 50; Home Assistant: 20 | Each guest's VLAN tag (tofu reads it) |
-| `home_lan_cidrs` | `192.168.10.0/24` | Your trusted network: the only one Samba (and the firewall, once on) lets in |
+| `home_lan_cidrs` | e.g. `198.51.100.0/24` | Your trusted network: the only one Samba (and the firewall, once on) lets in |
 
 Every guest gets its address from UniFi by DHCP. Their MACs are fixed in
-`tofu/`, so a reservation in UniFi keeps each address the same;
+`home.yml` (`guest_macs`), so a reservation in UniFi keeps each address the same;
 `scripts/hosts.sh` lists the MACs and current addresses. Point each
 network's DHCP DNS server at AdGuard's reserved address. A guest whose
 address changes picks up the new one when it restarts.
@@ -86,7 +88,7 @@ address changes picks up the new one when it restarts.
 | HAOS → Lutron bridge | Allow TCP 23, 8081, 8083 to the bridge's IP |
 | HAOS ↔ trusted discovery | mDNS (UDP 5353) reflector, for HomeKit, Cast and other discovered devices |
 
-If any of these change in UniFi, update `lan.yml` and `firewall.yml` to match.
+If any of these change in UniFi, update them with `scripts/home-set.sh` (addresses, MACs) or in `lan.yml` (VLANs) to match.
 
 **The fileserver is for your trusted network only.** SMB is reachable from
 `home_lan_cidrs` and nowhere else:
@@ -119,7 +121,7 @@ setup reads it:
 
 1. **Domain:** set the Domain Name to `home.arpa` on every home network
    (Settings > Networks > each network, the ones in
-   `group_vars/all/lan.yml`). A device on a network without it can't use the
+   `group_vars/all/home.yml`). A device on a network without it can't use the
    short name (`smb://fileserver`); `fileserver.home.arpa` still works.
    Bonjour names (`fileserver.local`) don't cross from one network to
    another unless UniFi's Multicast DNS is on for both.
@@ -130,7 +132,7 @@ setup reads it:
    version; recent versions keep them with the Policy Engine settings).
 
 AdGuard sends `*.home.arpa` and reverse lookups for the LAN to the gateway
-(`[/home.arpa/]192.168.50.1` and private reverse DNS). `app-config.yml`
+(`[/home.arpa/]<lan_gateway>` and private reverse DNS). `app-config.yml`
 enforces that on every push, from `ansible/inventory/group_vars/all/dns.yml`,
 so the names work whether a device asks AdGuard or the gateway. Run
 `scripts/hosts.sh` again after adding a guest or changing an address.

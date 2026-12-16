@@ -67,7 +67,7 @@ resource "proxmox_virtual_environment_container" "tandoor" {
     enabled      = true
     firewall     = true
     host_managed = false
-    mac_address  = "BC:24:11:96:A3:82"
+    mac_address  = local.guest_macs["tandoor"]
     mtu          = 0
     name         = "eth0"
     rate_limit   = 0

@@ -105,7 +105,7 @@ whenever something changed since the last copy on your computer.
 
 | Item | Username | URL | From |
 |---|---|---|---|
-| Proxmox web UI | `philng` (realm: Linux PAM) | `https://192.168.1.200:8006` | `user/philng/password` |
+| Proxmox web UI | `philng` (realm: Linux PAM) | `https://192.0.2.10:8006` | `user/philng/password` |
 | Home Assistant | `philng` | `http://homeassistant.local` | `haos/owner-password` |
 | AdGuard Home | `philng` | `http://adguard.home.arpa` | `adguard/admin-password` |
 | Tandoor Recipes | `philng` | `http://tandoor.home.arpa` | `tandoor/admin-password` |

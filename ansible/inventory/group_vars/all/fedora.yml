@@ -22,8 +22,7 @@ fedora_hostname: fedora-coreos
 fedora_cores: 4
 fedora_memory_mb: 8192
 fedora_disk_gb: 64
-# Fixed, so UniFi can keep a reservation and a rebuild looks the same.
-fedora_mac: "BC:24:11:43:65:31"
+# Its fixed MAC is guest_macs.fedora in home.yml (git-ignored).
 
 # The VM gets its address and its name from UniFi by DHCP:
 # <fedora_hostname>.<local_domain> (fedora-coreos.home.arpa). Ansible uses

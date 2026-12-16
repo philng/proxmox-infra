@@ -240,7 +240,10 @@ which changes nothing when nothing changed.
 The goal: recreate an almost identical setup on a fresh Proxmox install with
 as little manual work as possible. Every script here is safe to re-run, and
 settings go in through scripts (`scripts/setup-bitwarden.sh`,
-`scripts/env-set.sh`), not hand edits.
+`scripts/env-set.sh`, `scripts/home-set.sh`), not hand edits. The repo is
+written as if it were public: your addresses and the guests' MACs live in
+`ansible/inventory/group_vars/all/home.yml` (git-ignored, with a copy in
+Bitwarden that `setup-bitwarden.sh` restores).
 
 **Unavoidable manual steps**
 1. Install Proxmox VE, and set the node name and the LAN address.

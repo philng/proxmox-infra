@@ -68,7 +68,7 @@ resource "proxmox_virtual_environment_container" "workout" {
     enabled      = true
     firewall     = true
     host_managed = false
-    mac_address  = "BC:24:11:F8:0F:A0"
+    mac_address  = local.guest_macs["workout"]
     mtu          = 0
     name         = "eth0"
     rate_limit   = 0

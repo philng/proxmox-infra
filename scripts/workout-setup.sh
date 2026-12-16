@@ -64,7 +64,7 @@ if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
   PVE_SSH=$(sed -n 's/^PVE_SSH="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$repo/.env")
 fi
 [[ -n "${PVE_SSH:-}" && "$PVE_SSH" != *tail0000* ]] \
-  || { echo "Set PVE_SSH (e.g. root@192.168.1.200) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
+  || { echo "Set PVE_SSH (e.g. root@192.0.2.10) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
 
 # Ansible goes the same way as PVE_SSH: otherwise it may pick the other
 # address (Tailscale vs LAN), whose host key isn't in known_hosts yet.

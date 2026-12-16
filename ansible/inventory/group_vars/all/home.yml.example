@@ -1,0 +1,31 @@
+# Home-specific network settings: your addresses and the guests' MACs.
+# The real file, home.yml next to this one, is git-ignored (the repo is
+# written as if it were public). scripts/setup-bitwarden.sh creates it (from
+# Bitwarden's copy, home/settings, or once from this repo's history) and
+# keeps that copy in Bitwarden up to date, so a rebuild gets it back.
+# tofu and Ansible both read it; tofu refuses to plan without it.
+# These example values are documentation addresses (RFC 5737), not real ones.
+
+# The guests' gateway: the router on their VLAN. AdGuard also sends
+# home.arpa and reverse lookups here.
+lan_gateway: 192.0.2.1
+
+# Your trusted networks: the only ones allowed to use the file shares (and,
+# once the Proxmox firewall is on, its web UI and the guests' LAN ports).
+# UniFi decides who can reach the server network at all; this is the
+# server's own second check. Never put Tailscale ranges here.
+home_lan_cidrs:
+  - 198.51.100.0/24
+
+# Each guest's fixed MAC, so a DHCP reservation in UniFi keeps its address
+# (scripts/hosts.sh lists them). The Claude admin VM's is made by tofu.
+guest_macs:
+  fileserver: "BC:24:11:00:00:01"
+  adguard: "BC:24:11:00:00:02"
+  tandoor: "BC:24:11:00:00:03"
+  workout: "BC:24:11:00:00:04"
+  fedora: "BC:24:11:00:00:05"
+
+# Home Assistant may reach this LAN device (the Lutron bridge; ports 23,
+# 8081, 8083). Empty for none.
+haos_lan_peers: ["192.0.2.50"]
