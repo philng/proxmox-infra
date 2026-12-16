@@ -249,7 +249,8 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
 3. Turn on Secrets Manager and create the machine account token in the
    Bitwarden web app, once ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup)).
 4. Create the Tailscale OAuth credential in the admin console, once
-   ([docs/TAILSCALE.md](docs/TAILSCALE.md)).
+   ([docs/TAILSCALE.md](docs/TAILSCALE.md)), with the extra scopes if the
+   node is [hardened](docs/TAILSCALE.md#hardening-the-node).
 5. Home Assistant: the Google Drive backup setup, once, and its Tailscale
    add-on ([docs/HAOS.md](docs/HAOS.md)). Onboarding is automated
    (`playbooks/haos.yml`); restoring a backup instead is a few clicks.

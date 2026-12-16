@@ -33,13 +33,21 @@
 #   - adds containers the repo defines (e.g. tandoor) to your hosts.yml
 #   - asks for the USDA FoodData Central key for Tandoor (Enter skips)
 #   - asks for your Speediance email and password for speediance-mcp (Enter skips)
+#   - starts the lists of devices that may reach the hardened node with this
+#     computer's tailnet name (TF_VAR_tailscale_pve_ssh_devices and
+#     TF_VAR_tailscale_pve_web_devices, docs/TAILSCALE.md)
+#
+# --replace-tailscale-oauth asks for a new Tailscale OAuth client ID and
+# secret and replaces the stored ones (for a credential with more scopes).
 set -euo pipefail
 
 eu=0
 node=""
+replace_ts_oauth=0
 while (($#)); do
   case $1 in
     --eu) eu=1 ;;
+    --replace-tailscale-oauth) replace_ts_oauth=1 ;;
     --node) node=${2:?--node needs an address}; shift ;;
     -h | --help) sed -n '2,/^set -e/{/^#/p;}' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -169,6 +177,31 @@ elif [[ -z "$ts_owner" ]]; then
   fi
 fi
 unset ts_login ts_owner
+
+# --- Devices that may reach the hardened node (tag:pve) ----------------------
+# Only used once TF_VAR_tailscale_harden=true. Starts with this computer;
+# add your phone with scripts/env-set.sh (the hint lists your phones).
+ts_self=""
+if [[ -n "$ts_cli" ]]; then
+  ts_self=$("$ts_cli" status --json 2>/dev/null | jq -r '.Self.HostName // empty' || true)
+fi
+if [[ -n "$ts_self" ]]; then
+  for var in TF_VAR_tailscale_pve_ssh_devices TF_VAR_tailscale_pve_web_devices; do
+    if [[ -z "$(env_get "$var")" ]]; then
+      env_set "$var" "$ts_self"
+      step "$ts_self may reach the hardened node (saved to .env as $var)"
+    fi
+  done
+  if [[ "$(env_get TF_VAR_tailscale_pve_ssh_devices)" != *,* ]]; then
+    phones=$("$ts_cli" status --json 2>/dev/null \
+      | jq -r '.Self.UserID as $me | [.Peer[]? | select(.UserID == $me and (.OS == "iOS" or .OS == "android")) | .HostName] | join(" ")' || true)
+    if [[ -n "$phones" ]]; then
+      echo "    To unlock Claude from your phone, add it to the node's SSH list:"
+      echo "    scripts/env-set.sh TF_VAR_tailscale_pve_ssh_devices \"$(env_get TF_VAR_tailscale_pve_ssh_devices),<one of: $phones>\""
+    fi
+  fi
+fi
+unset ts_self phones
 
 # Proxmox answers /api2/json/version with 401 when reachable and not logged in.
 api_status() { # $1 = host, $2 = extra curl flag (-k or empty)
@@ -523,6 +556,22 @@ ts() { # key prompt note
 }
 # Settings > Trust credentials > OAuth, Write on policy file, DNS and auth keys
 # (tag:homelab). See docs/TAILSCALE.md.
+# A credential can't gain scopes later, so hardening the node (devices:core
+# and feature_settings) needs a new one: --replace-tailscale-oauth stores it.
+if ((replace_ts_oauth)); then
+  step "Replacing the Tailscale OAuth credential"
+  ask_can_prompt || ask_stop "a new Tailscale OAuth client ID and secret" \
+    "Run scripts/needs-you.sh scripts/setup-bitwarden.sh --replace-tailscale-oauth"
+  for k in tailscale/oauth-client-id tailscale/oauth-client-secret; do
+    v=$(ask_secret "New $k" "$k")
+    [[ -n "$v" ]] || die "no value for $k, nothing replaced"
+    printf '%s' "$v" | bws-kit put "$k" --stdin -p "$project_id" >/dev/null
+    echo "    Replaced $k"
+  done
+  unset v
+  existing=$(list_keys)
+  echo "    Delete the old credential in the admin console (Settings > Trust credentials)."
+fi
 ts tailscale/oauth-client-id "Tailscale OAuth client ID (Settings > Trust credentials, see docs/TAILSCALE.md)" \
   "Tailscale OAuth client (policy_file, dns, auth_keys) for tofu/tailscale.tf."
 ts tailscale/oauth-client-secret "Tailscale OAuth client secret" \
