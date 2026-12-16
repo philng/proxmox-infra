@@ -12,6 +12,9 @@
 #   tandoor/fdc-api-key      optional, USDA FoodData Central key (docs/TANDOOR.md)
 #   speediance/email, speediance/password  Speediance sign-in for speediance-mcp (docs/WORKOUT.md)
 #   speediance/coaching-import  coaching memory to import (JSON), saved by workout-setup.sh
+#   claude/node-public-key, claude/root-window-public-key, claude/unlock-keys,
+#   claude/window-bws-token, claude/window-drive-backup-token
+#                            the Claude admin VM's gate (playbooks/claude-gate.yml)
 #
 # Created and rotated by tofu (credentials.tf):
 #   guest/<name>/password, guest/<name>/ssh-private-key, guest/<name>/ssh-public-key

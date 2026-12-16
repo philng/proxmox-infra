@@ -30,6 +30,7 @@ every PR (GitHub Actions).
 | `scripts/check-plan.sh` | Any plan with a delete, a replace, a storage resource, or a disk/mount point change. It also asks the node the type of every new or changed guest disk's storage and refuses ZFS (or a storage it can't identify). |
 | Guest storage on the local drives | `vm_datastore` (VMs) and `lxc_rootfs_storage` (containers) are `local-lvm`; tofu's validation and CI refuse a storage named like ZFS. |
 | CI and pre-commit | Code that drops a guard, adds storage resources, or lets Ansible touch storage. |
+| The Claude admin gate (`docs/CLAUDE-ADMIN.md`) | The admin VM running `zfs`, `zpool` or `pvesm`, touching the fileserver or a bind-mounted guest, or writing anything outside a window you opened. Enforced on the node. |
 
 ## API token
 

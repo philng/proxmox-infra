@@ -71,6 +71,13 @@ repos:
         files: ^scripts/
         pass_filenames: false
 
+      - id: claude-gate-tests
+        name: claude-gate (the admin VM's gate on the node), offline tests
+        language: system
+        entry: python3 -I scripts/tests/claude_gate_test.py
+        files: ^(ansible/playbooks/files/claude-gate\.py|scripts/tests/)
+        pass_filenames: false
+
       - id: storage-guards
         name: ZFS/storage guardrails
         language: system
