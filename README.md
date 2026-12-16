@@ -1,7 +1,7 @@
 # proxmox-infra
 
 Infrastructure for my Proxmox homelab: the node and its guests
-(fileserver, AdGuard, Tandoor Recipes, Home Assistant OS, a Fedora CoreOS VM). The goal is to
+(fileserver, AdGuard, Tandoor Recipes, a Speediance workout coach, Home Assistant OS, a Fedora CoreOS VM). The goal is to
 rebuild an almost identical setup with minimal manual work: see
 [Rebuilding from scratch](#rebuilding-from-scratch). App config for the Fedora CoreOS VM lives
 in its own repo ([machine-setup](https://github.com/philng/machine-setup)); this
@@ -19,7 +19,7 @@ pools, datasets, disks or Proxmox storage entries. See
 ```
 scripts/   setup, safety checks (plan check, guards)
 dns/       hosts.json: names, IPs and MACs for UniFi (scripts/hosts.sh)
-docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, AdGuard configs), USERS.md (your login), TANDOOR.md, BACKUPS.md (Google Drive)
+docs/      SAFETY.md, TESTING.md (CI, dry runs, test guests), APP-CONFIG.md (Samba, AdGuard configs), USERS.md (your login), TANDOOR.md, WORKOUT.md, BACKUPS.md (Google Drive)
 ```
 
 ## Tools
@@ -169,6 +169,23 @@ VIA_LAN=1 ansible-playbook playbooks/tandoor-nutrition.yml   # foods and USDA nu
 
 Backups, restoring, updating and the USDA key: [docs/TANDOOR.md](docs/TANDOOR.md).
 
+## Workout coach (Speediance MCP + Claude Code)
+
+A self-hosted stand-in for the GM Manager connector, in CT 103
+(`tofu/workout.tf`, 2 cores, 4 GB RAM, 16 GB on `local-lvm`):
+[speediance-mcp](https://github.com/labatt/speediance-mcp), pinned to a
+commit, run by Claude Code over stdio, and reached from claude.ai and the
+Claude app through Remote Control (outbound only; nothing is exposed).
+Nothing is on ZFS. One command does it all, including the two sign-ins that
+need you:
+
+```sh
+scripts/workout-setup.sh
+```
+
+The GM Manager import, client types, backups and updating:
+[docs/WORKOUT.md](docs/WORKOUT.md).
+
 ## VMs: Home Assistant OS and Fedora CoreOS
 
 Both are defined in code and off until you say yes: `scripts/bootstrap.sh`
@@ -253,10 +270,16 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    <https://fdc.nal.usda.gov/api-key-signup>), pasted when
    `setup-bitwarden.sh` asks. Without it Tandoor still works, but fetches
    only 50 foods' nutrients a day ([docs/TANDOOR.md](docs/TANDOOR.md)).
-9. Drive backups: `scripts/drive-backup-setup.sh` on your computer once
+9. Workout coach: your Speediance email and password, pasted when
+   `setup-bitwarden.sh` asks; Claude Code's sign-in and Remote Control's
+   first-run questions, which `scripts/workout-setup.sh` walks you through;
+   adding the machine to your Workout project in the Claude app; the GM
+   Manager export at `ansible/files/apps/workout/coaching-import.json`
+   (git-ignored) ([docs/WORKOUT.md](docs/WORKOUT.md#manual-steps-cant-be-scripted)).
+10. Drive backups: `scripts/drive-backup-setup.sh` on your computer once
    (Google sign-in in a browser), with the same token as `.env`
    ([docs/BACKUPS.md](docs/BACKUPS.md)).
-10. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
+11. UniFi: the guests' VLANs tagged on the node's switch port, a DHCP reservation
    for each guest's MAC (`scripts/hosts.sh` lists them) with its name, so
    `fedora-coreos.home.arpa` and the rest resolve, and each network's
    DHCP DNS pointed at AdGuard ([docs/NETWORK.md](docs/NETWORK.md#networks-unifi-decides-the-server-follows)).
@@ -280,6 +303,7 @@ VIA_LAN=1 ansible-playbook playbooks/firewall.yml
 VIA_LAN=1 ansible-playbook playbooks/app-config.yml     # Samba, AdGuard configs
 VIA_LAN=1 ansible-playbook playbooks/tandoor.yml        # Tandoor Recipes: database, app, login, backups
 VIA_LAN=1 ansible-playbook playbooks/tandoor-nutrition.yml   # Tandoor: foods and USDA nutrients
+VIA_LAN=1 ansible-playbook playbooks/workout.yml        # Speediance MCP, Claude Code, backups (then scripts/workout-setup.sh for the sign-ins)
 ansible-playbook playbooks/fedora.yml                   # Fedora CoreOS: image, login, Tailscale, machine-setup
 VIA_LAN=1 ansible-playbook playbooks/haos.yml           # Home Assistant: onboarding, accounts
 cd ..
@@ -287,7 +311,7 @@ scripts/vault-logins.sh              # browser logins into your Bitwarden vault 
 ```
 
 How the containers get built: `tofu/guests.tf` creates fileserver (CT 100)
-and adguard (CT 101), and `tofu/tandoor.tf` tandoor (CT 102), from the Debian template that `lxc-template.yml`
+and adguard (CT 101), `tofu/tandoor.tf` tandoor (CT 102) and `tofu/workout.tf` workout (CT 103), from the Debian template that `lxc-template.yml`
 downloads, with the same IDs, MACs, sizes and VLANs; UniFi hands out their
 addresses. Then
 `lxc-guests.yml` does what only root can: the fileserver's bind mounts of
@@ -306,7 +330,9 @@ the packages inside (Samba, AdGuard Home); the Samba and AdGuard configs and
 Samba users; local DNS names (`dns/hosts.json`); the HAOS VM definition;
 the Fedora VM, its unattended install and its machine-setup run; Tandoor's
 container, database, settings, login, backups (local and Google Drive) and
-nutrition data.
+nutrition data; the workout container, speediance-mcp, its Speediance
+sign-in, Claude Code and its settings, the Remote Control service and the
+coaching memory backups.
 
 **Not captured yet:**
 - **ZFS pools and the data on them.** Restore them from your own backups.
@@ -314,6 +340,8 @@ nutrition data.
   access ([docs/NETWORK.md](docs/NETWORK.md)).
 - **Home Assistant's own setup.** The VM is defined; its config comes back
   from its Google Drive backups ([docs/HAOS.md](docs/HAOS.md)).
+- **Claude Code's sign-in** on the workout container (a browser sign-in;
+  `scripts/workout-setup.sh` runs it) ([docs/WORKOUT.md](docs/WORKOUT.md)).
 - **UniFi.** Its DHCP reservations and DNS records are entered by hand from
   `dns/hosts.json`.
 

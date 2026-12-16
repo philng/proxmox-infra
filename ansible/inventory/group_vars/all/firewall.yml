@@ -21,6 +21,11 @@ guest_firewall:
     vmid: 102
     # 80: Tandoor's page on the LAN (http://tandoor.home.arpa).
     in: ["tcp/80", "tcp/22"]
+  workout:
+    vmid: 103
+    # SSH only: speediance-mcp talks to Claude Code over stdio and Remote
+    # Control is outbound, so nothing else needs to come in.
+    in: ["tcp/22"]
   # VMID from group_vars/all/fedora.yml.
   fedora:
     vmid: "{{ fedora_vm_id }}"

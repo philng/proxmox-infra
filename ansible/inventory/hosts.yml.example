@@ -31,6 +31,8 @@ all:
               proxmox_vmid: 101
             tandoor:
               proxmox_vmid: 102
+            workout:
+              proxmox_vmid: 103
         # VMs are reached over SSH: Tailscale first, LAN as the fallback.
         vms:
           hosts:

@@ -65,7 +65,7 @@ VLAN that UniFi defines. The repo knows (`ansible/inventory/group_vars/all/lan.y
 | Setting | Value | Used for |
 |---|---|---|
 | `lan_gateway` | `192.168.50.1` | The guests' router, and AdGuard's lookups for `home.arpa` |
-| `guest_vlans` | fileserver, AdGuard, Tandoor, Fedora: 50; Home Assistant: 20 | Each guest's VLAN tag (tofu reads it) |
+| `guest_vlans` | fileserver, AdGuard, Tandoor, workout, Fedora: 50; Home Assistant: 20 | Each guest's VLAN tag (tofu reads it) |
 | `home_lan_cidrs` | `192.168.10.0/24` | Your trusted network: the only one Samba (and the firewall, once on) lets in |
 
 Every guest gets its address from UniFi by DHCP. Their MACs are fixed in

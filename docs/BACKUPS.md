@@ -10,6 +10,7 @@ No `rclone.conf` or key is kept on disk.
 | What | From | When | Drive folder | Kept there |
 |---|---|---|---|---|
 | Tandoor's newest database dump and photos | CT 102, `tandoor-drive-copy.timer` | Sundays 04:30 (`tandoor_drive_schedule`) | `Backups/tandoor` | 60 days (`tandoor_drive_keep_days`) |
+| The workout coach's newest coaching memory | CT 103, `workout-drive-copy.timer` | Sundays 04:45 (`workout_drive_schedule`) | `Backups/workout` | 120 days (`workout_drive_keep_days`) |
 | tofu's state (already encrypted by tofu) | your computer, `scripts/backup-state.sh` | after each `scripts/apply.sh`, if it changed | `Backups/proxmox-infra/tofu-state` | every version, plus `latest.tfstate` |
 
 Tandoor's nightly local backups stay as they were (14 days in

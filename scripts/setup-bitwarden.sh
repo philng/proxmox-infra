@@ -32,6 +32,7 @@
 #     turns fedora on or off in ansible/inventory/hosts.yml to match
 #   - adds containers the repo defines (e.g. tandoor) to your hosts.yml
 #   - asks for the USDA FoodData Central key for Tandoor (Enter skips)
+#   - asks for your Speediance email and password for speediance-mcp (Enter skips)
 set -euo pipefail
 
 eu=0
@@ -553,6 +554,13 @@ fi
 # email, in about a minute: https://fdc.nal.usda.gov/api-key-signup
 ts tandoor/fdc-api-key "USDA FoodData Central API key for Tandoor (https://fdc.nal.usda.gov/api-key-signup, see docs/TANDOOR.md)" \
   "Tandoor Recipes' key for USDA FoodData Central nutrition lookups (docs/TANDOOR.md)."
+
+# speediance-mcp's sign-in on the workout container (playbooks/workout.yml,
+# docs/WORKOUT.md). Your own Speediance account, the one the phone app uses.
+ts speediance/email "Speediance account email (for speediance-mcp, see docs/WORKOUT.md)" \
+  "Speediance sign-in for speediance-mcp on the workout container (docs/WORKOUT.md)."
+ts speediance/password "Speediance account password" \
+  "Speediance sign-in for speediance-mcp on the workout container (docs/WORKOUT.md)."
 
 # The bw CLI's old login folder from before bws-kit (vault-sync keeps its
 # own in ~/.config/proxmox-infra/bw-cli). Nothing reads it any more.
