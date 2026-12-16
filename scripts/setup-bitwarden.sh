@@ -52,6 +52,8 @@ cd "$repo"
 env_file="$repo/.env"
 project_name="proxmox-infra"
 
+# shellcheck disable=SC1091 # scripts/lib/ask.sh
+. "$repo/scripts/lib/ask.sh"
 die() { echo "ERROR: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 export PATH="$PATH:$HOME/.local/bin" BWS_KIT_SERVICE=proxmox-infra BWS_KIT_ENV_FILE="$env_file"
@@ -93,13 +95,6 @@ open(path, "w").write("\n".join(lines) + "\n")
 PY
 }
 
-ask_secret() { # prompt without echo; $1 = prompt
-  local v
-  read -r -s -p "$1: " v </dev/tty
-  echo >&2
-  printf '%s' "$v"
-}
-
 # --- 1. Region, access token and project ----------------------------------
 # bws-kit keeps BWS_ACCESS_TOKEN, BWS_PROJECT_ID and BWS_SERVER_URL in .env,
 # asks for the token (or a new one, if Bitwarden refuses the saved one) and
@@ -114,7 +109,10 @@ step "Bitwarden access token and project"
 echo "    (the token: Secrets Manager > Machine accounts > $project_name > Access tokens)"
 login=(bws-kit login --project "$project_name")
 ((eu)) && login+=(--eu)
-"${login[@]}" </dev/tty || die "bws-kit login failed. If it says 404, see docs/BITWARDEN.md (machine account access)."
+# Without a terminal bws-kit can't ask for a new token, so it fails at once
+# (instead of waiting) when the saved one doesn't work.
+if ask_can_prompt; then login_in=/dev/tty; else login_in=/dev/null; fi
+"${login[@]}" <"$login_in" || die "bws-kit login failed. If it says 404, see docs/BITWARDEN.md (machine account access)."
 BWS_ACCESS_TOKEN=$(bws-kit creds get BWS_ACCESS_TOKEN)
 project_id=$(bws-kit creds get BWS_PROJECT_ID)
 server_url=$(bws-kit creds get BWS_SERVER_URL)
@@ -149,8 +147,7 @@ if [[ -n "$ts_login" && "$ts_owner" == "$ts_login" ]]; then
 elif [[ -n "$ts_login" ]]; then
   step "Tailscale login"
   [[ -n "$ts_owner" ]] && echo "    .env has $ts_owner, but this computer is signed in as $ts_login."
-  read -r -p "    Use $ts_login as the tailnet policy owner? [Y/n] " ans </dev/tty
-  if [[ ! "$ans" =~ ^[Nn] ]]; then
+  if ask_yn "Use $ts_login as the tailnet policy owner?" Y; then
     env_set TF_VAR_tailscale_owner "$ts_login"
     echo "    Saved to .env as TF_VAR_tailscale_owner."
   fi
@@ -158,7 +155,12 @@ elif [[ -z "$ts_owner" ]]; then
   step "Tailscale login"
   echo "    The Tailscale app isn't signed in on this computer, so type your login"
   echo "    exactly as the admin console's Users page shows it (e.g. you@gmail.com)."
-  read -r -p "    Tailscale login (Enter to skip): " ans </dev/tty
+  ans=""
+  if ask_can_prompt; then
+    read -r -p "    Tailscale login (Enter to skip): " ans </dev/tty # ask-guarded
+  else
+    echo "    No terminal, so not asking. Add it with scripts/env-set.sh TF_VAR_tailscale_owner <login>."
+  fi
   if [[ "$ans" == *@* ]]; then
     env_set TF_VAR_tailscale_owner "$ans"
     echo "    Saved to .env as TF_VAR_tailscale_owner."
@@ -224,8 +226,10 @@ if [[ -z "$endpoint" || "$endpoint" == *tail0000* ]]; then
     | jq -e --arg n "pve.$suffix." '[.Peer[]? | select(.DNSName == $n)] | length > 0' >/dev/null; then
     default="pve.$suffix"
   fi
+  ask_can_prompt || ask_stop "the Proxmox node's address" \
+    "Re-run with --node <LAN IP or Tailscale name>${default:+ (e.g. --node $default)}."
   while :; do
-    read -r -p "Node address: LAN IP, or its Tailscale name once joined [${default:-e.g. 192.168.1.200}]: " host </dev/tty
+    read -r -p "Node address: LAN IP, or its Tailscale name once joined [${default:-e.g. 192.168.1.200}]: " host </dev/tty # ask-guarded
     host=${host:-$default}
     host=$(endpoint_host "$host") # accept a pasted URL too
     node_ok "$host" && break
@@ -241,7 +245,8 @@ vm_choice() { # $1 = variable, $2 = question
   local cur ans
   cur=$(env_get "$1")
   [[ "$cur" == true || "$cur" == false ]] && return 0
-  read -r -p "    $2 [Y/n] " ans </dev/tty
+  ask_can_prompt || ask_stop "an answer: $2" "Set it with scripts/env-set.sh $1 true (or false), then re-run."
+  read -r -p "    $2 [Y/n] " ans </dev/tty # ask-guarded
   if [[ "$ans" =~ ^[Nn] ]]; then env_set "$1" false; else env_set "$1" true; fi
   echo "    Saved to .env as $1."
 }
@@ -393,6 +398,11 @@ ssh_ok() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PVE_SSH" true 2>/dev/null
 ensure_ssh() {
   ssh_ok && return 0
   step "SSH key login to $PVE_SSH"
+  if ! ask_can_prompt; then
+    echo "    Not set up yet, and that needs the node's root password typed once."
+    echo "    Run this script in a terminal (or scripts/needs-you.sh scripts/setup-bitwarden.sh)."
+    return 1
+  fi
   local key=""
   for k in "$HOME/.ssh/id_ed25519" "$HOME/.ssh/id_ecdsa" "$HOME/.ssh/id_rsa"; do
     [[ -f "$k.pub" ]] && { key=$k; break; }
@@ -401,13 +411,11 @@ ensure_ssh() {
     key="$HOME/.ssh/id_ed25519"
     echo "    No SSH key yet; creating $key (Enter twice for no passphrase, or choose one)."
     mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
-    ssh-keygen -t ed25519 -f "$key" -C "$(whoami)@$(hostname -s) proxmox-infra" </dev/tty
+    ssh-keygen -t ed25519 -f "$key" -C "$(whoami)@$(hostname -s) proxmox-infra" </dev/tty # ask-guarded
   fi
-  local ans
-  read -r -p "    Copy $key.pub to $PVE_SSH? You'll be asked for the node's root password once. [Y/n] " ans </dev/tty
-  [[ "$ans" =~ ^[Nn] ]] && return 1
+  ask_yn "Copy $key.pub to $PVE_SSH? You'll be asked for the node's root password once." Y || return 1
   if command -v ssh-copy-id >/dev/null; then
-    ssh-copy-id -i "$key.pub" -o ConnectTimeout=10 "$PVE_SSH" </dev/tty || return 1
+    ssh-copy-id -i "$key.pub" -o ConnectTimeout=10 "$PVE_SSH" </dev/tty || return 1 # ask-guarded
   else
     # authorized_keys on Proxmox is a symlink into /etc/pve; appending is fine.
     ssh -o ConnectTimeout=10 "$PVE_SSH" \
@@ -471,7 +479,7 @@ REMOTE
     echo "      pveum acl modify / --tokens 'tofu@pve!automation' --roles PVEAuditor"
   fi
   if [[ -z "$pve_token" ]]; then
-    pve_token=$(ask_secret "Paste it as tofu@pve!automation=<uuid> (Enter to skip)")
+    pve_token=$(ask_secret "Paste it as tofu@pve!automation=<uuid> (Enter to skip)" proxmox/api-token)
   fi
   if [[ -n "$pve_token" ]]; then
     [[ "$pve_token" == *'!'*=* ]] || die "expected user@realm!tokenid=uuid"
@@ -510,7 +518,7 @@ ts() { # key prompt note
   fi
   step "$1"
   local v
-  v=$(ask_secret "$2 (Enter to skip)")
+  v=$(ask_secret "$2 (Enter to skip)" "$1")
   if [[ -n "$v" ]]; then put "$1" "$v" "$3"; else echo "    Skipped. Re-run this script to add it."; fi
 }
 # Settings > Trust credentials > OAuth, Write on policy file, DNS and auth keys
@@ -576,9 +584,10 @@ existing=$(list_keys)
 if has bitwarden/vault-client-id && has bitwarden/vault-client-secret \
   && ! "$repo/scripts/vault-logins.sh" --is-current >/dev/null 2>&1; then
   step "Your vault"
-  read -r -p "    Copy the browser logins and recovery keys into your vault now? Asks for your master password. [y/N] " ans </dev/tty
-  if [[ "$ans" =~ ^[Yy] ]]; then
-    "$repo/scripts/vault-logins.sh" </dev/tty || echo "    That didn't finish; run scripts/vault-logins.sh again later."
+  if ! ask_can_prompt; then
+    echo "    They changed. Run scripts/vault-logins.sh in a terminal to copy them (it asks for your master password)."
+  elif ask_yn "Copy the browser logins and recovery keys into your vault now? Asks for your master password." N; then
+    "$repo/scripts/vault-logins.sh" </dev/tty || echo "    That didn't finish; run scripts/vault-logins.sh again later." # ask-guarded
   fi
 fi
 

@@ -35,6 +35,8 @@
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091 # scripts/lib/ask.sh
+. "$repo/scripts/lib/ask.sh"
 vmid=${WORKOUT_VMID:-103}
 user=coach
 dir=/home/coach/workout
@@ -53,9 +55,7 @@ done
 step() { printf '\n==> %s\n' "$*"; }
 confirm() { # question
   ((yes)) && return 0
-  local ans
-  read -r -p "    $1 [y/N] " ans </dev/tty
-  [[ "$ans" =~ ^[Yy] ]]
+  ask_yn "$1" N
 }
 
 # shellcheck disable=SC1091
@@ -196,6 +196,7 @@ if in_ct test -f /home/$user/.claude/.credentials.json; then
 else
   echo "    Opens a sign-in link: open it on any device, sign in to your Claude"
   echo "    account (the one with Claude Code), and paste the code back here."
+  ask_person "Claude Code's sign-in in CT $vmid (a link to open and a code to paste)"
   in_ct_tty "$(as_coach 'claude auth login')"
 fi
 
@@ -211,6 +212,7 @@ else
   echo
   echo "    Running it here once: answer y to trusting $dir and y to Remote Control,"
   echo "    wait for the session URL, then press Ctrl+C."
+  ask_person "Remote Control's two first-run questions in CT $vmid"
   in_ct systemctl stop claude-remote-control || true
   in_ct_tty "$(as_coach 'claude remote-control --name "Workout coach"')" || true
   in_ct systemctl restart claude-remote-control

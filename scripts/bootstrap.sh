@@ -34,6 +34,8 @@ for arg in "$@"; do
 done
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091 # scripts/lib/ask.sh
+. "$repo/scripts/lib/ask.sh"
 cd "$repo"
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -116,7 +118,7 @@ if ((shell_hook)); then
 fi
 
 # --- 4. Bitwarden -----------------------------------------------------------
-if ((bitwarden)) && [[ -t 0 ]]; then
+if ((bitwarden)) && ask_can_prompt; then
   step "Bitwarden"
   mise exec -- "$repo/scripts/setup-bitwarden.sh" ${bw_args[@]+"${bw_args[@]}"}
 elif [[ ! -f .env ]]; then

@@ -19,7 +19,9 @@ Mac uses, then:
   bw, ansible-playbook, pre-commit, the Ansible collections) is installed.
 - `pre-commit run --all-files`: shellcheck, gitleaks, ansible-lint,
   `tofu fmt` and `tofu validate`, the ZFS/storage guards
-  (`scripts/check-guards.sh`), and `scripts/check-ansible.sh`.
+  (`scripts/check-guards.sh`), `scripts/check-ansible.sh`, and
+  `scripts/check-prompts.sh` (no script waits for a terminal that isn't
+  there; see below).
 
 `scripts/check-ansible.sh` works offline from a copy of
 `inventory/hosts.yml.example` with the optional VMs turned on. For every
@@ -43,6 +45,28 @@ When a template or filter breaks on real data, add a small playbook to
 input that broke (see `ansible/tests/filters.yml`). It must not connect to
 anything or read Bitwarden. `scripts/check-ansible.sh` runs every file
 there.
+
+### Scripts without a terminal
+
+A Claude session over Remote Control has no terminal, so a script that asks
+something there used to wait forever. Every prompt now goes through
+`scripts/lib/ask.sh`, which asks only when a person can answer (a terminal,
+and not inside Claude Code). Otherwise it answers or stops at once, exit 3,
+with a line starting `NEEDS YOU:` that says what it wanted:
+
+- **Yes/no** (apply this plan?): `ASK_YES=1` answers yes. Claude sets it
+  only after you said yes to that change.
+- **Plain values** (the node's address): a flag or `.env`, as the message says.
+- **Secrets** are never passed through Claude: the script skips them and
+  names the Bitwarden key to add in the Bitwarden app instead.
+- **Steps only a person can do** (a password, a sign-in code): run the script
+  with `scripts/needs-you.sh <script>`, which starts it in a tmux session,
+  then `tmux attach -t needs-you` (or over SSH) to answer. What you type
+  isn't echoed, so Claude never sees it; `scripts/needs-you.sh --status`
+  shows how it ended.
+
+`ASK_INTERACTIVE=1` forces asking, for a person at a terminal inside Claude
+Code.
 
 ## 2. Dry run against the node
 
