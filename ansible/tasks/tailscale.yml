@@ -75,9 +75,20 @@
   block:
     # Without Tailscale SSH, logins over the tailnet need a key in sshd's
     # authorized_keys. Refuse to switch it off before one is there.
+    - name: Look for sshd's keys
+      ansible.builtin.stat:
+        path: ~/.ssh/authorized_keys
+      register: ts_authorized_keys
+      when: not tailscale_ssh | bool
+
     - name: Make sure sshd has a key to let you in
-      ansible.builtin.shell: test -s ~/.ssh/authorized_keys
-      changed_when: false
+      ansible.builtin.assert:
+        that: ts_authorized_keys.stat.size | default(0) > 0
+        fail_msg: >-
+          No key in ~/.ssh/authorized_keys, so switching Tailscale SSH off
+          would lock you out. Run scripts/setup-bitwarden.sh (it copies
+          your key to the node), then this again.
+        quiet: true
       when: not tailscale_ssh | bool
 
     # This connection may itself be a Tailscale SSH session, which ends when
