@@ -215,7 +215,16 @@
                       ~ (lookup('bitwarden.secrets.lookup', workout_bw.email) | lower | regex_escape) ~ '$')) }}
       no_log: true
 
-    # stdin is the password (getpass reads it when there's no terminal). Never logged.
+    - name: Sign-in helper (reads the password from stdin)
+      ansible.builtin.copy:
+        src: files/speediance-login.py
+        dest: /usr/local/lib/speediance-login.py
+        mode: "0644"
+
+    # The password goes in on stdin and is never logged. speediance-login.py
+    # reads it there even when pct exec gives the command a terminal (plain
+    # `speediance-mcp login` would wait at its prompt). The timeout stops a
+    # hang from holding the run.
     - name: Sign in to Speediance (client type {{ speediance_client_type }})
       ansible.builtin.command:
         argv:
@@ -223,8 +232,9 @@
           - -u
           - "{{ workout_user }}"
           - --
-          - "{{ workout_mcp }}"
-          - login
+          - "{{ workout_python }}"
+          - -I
+          - /usr/local/lib/speediance-login.py
           - --email
           - "{{ lookup('bitwarden.secrets.lookup', workout_bw.email) }}"
           - --client-type
@@ -235,6 +245,7 @@
           - "{{ speediance_device_type }}"
         stdin: "{{ lookup('bitwarden.secrets.lookup', workout_bw.password) }}"
       when: workout_signin_needed | bool and workout_has_login | bool
+      timeout: 300
       changed_when: true
       no_log: true
       notify: Restart Remote Control
