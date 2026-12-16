@@ -21,7 +21,7 @@ from your home LAN (`group_vars/all/firewall.yml`).
 | Container | CT 103 `workout`, `tofu/workout.tf`: 2 cores, 4 GB RAM (Claude Code asks for 4), 16 GB on `local-lvm`, VLAN 50. Nothing on ZFS |
 | Set up by | `ansible/playbooks/workout.yml`, settings in `ansible/inventory/host_vars/workout/workout.yml` |
 | Runs as | `coach` (no sudo), working folder `/home/coach/workout` |
-| Speediance sign-in | `speediance/email`, `speediance/password` in Bitwarden; client type `nano` (`speediance_client_type`) |
+| Speediance sign-in | `speediance/email`, `speediance/password` in Bitwarden; client type `nano` (`speediance_client_type`), unit `lb` (`speediance_unit`) |
 | Remote Control | systemd service `claude-remote-control`, listed as "Workout coach" |
 | Backups | coaching memory nightly to `/var/backups/workout` (30 days), weekly to Google Drive `Backups/workout` (120 days) |
 

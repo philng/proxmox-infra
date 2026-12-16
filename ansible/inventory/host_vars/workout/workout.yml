@@ -24,6 +24,10 @@ speediance_mcp_venv: /opt/speediance-mcp
 speediance_client_type: nano
 speediance_region: Global # or EU
 speediance_device_type: 1 # 1 = Gym Monster, 2 = Gym Pal
+# Your account's weight unit, as the Speediance app shows it. Speediance
+# doesn't report it for client types other than the phone's, so the sign-in
+# needs it (lb or kg). Every weight the coach reads and writes is in it.
+speediance_unit: lb
 
 # Coaching memory to import (facts, ★/⊘ marks, preferences), e.g. the
 # export from GM Manager. Normally it's speediance/coaching-import in

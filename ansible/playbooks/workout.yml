@@ -243,6 +243,8 @@
           - "{{ speediance_region }}"
           - --device-type
           - "{{ speediance_device_type }}"
+          - --unit
+          - "{{ speediance_unit }}"
         stdin: "{{ lookup('bitwarden.secrets.lookup', workout_bw.password) }}"
       when: workout_signin_needed | bool and workout_has_login | bool
       timeout: 300
@@ -262,8 +264,9 @@
           {{ ((workout_signin.stderr | default('')) ~ ' ' ~ (workout_signin.stdout | default('')))
              | regex_replace('[^\\s@]+@[^\\s@]+', '<email>') | trim
              or (workout_signin.msg | default('no output')) }}.
-          "Login failed" with a message from Speediance means the email or password in
-          Bitwarden (speediance/email, speediance/password) is wrong; fix it there and run again.
+          If it's about the email or password, fix speediance/email or speediance/password in
+          Bitwarden; if it's about the unit or client type, change speediance_unit or
+          speediance_client_type in inventory/host_vars/workout/workout.yml. Then run again.
       when:
         - workout_signin is not skipped
         - workout_signin.rc | default(1) != 0
