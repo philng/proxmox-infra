@@ -313,7 +313,7 @@
       ansible.builtin.command:
         cmd: runuser -u {{ workout_user }} -- claude mcp add --scope user speediance -- {{ workout_mcp }}
         chdir: "{{ workout_dir }}"
-      when: workout_mcp_listed.rc != 0
+      when: workout_mcp_listed.rc | default(1) != 0
       changed_when: true
       notify: Restart Remote Control
 
