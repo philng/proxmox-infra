@@ -28,9 +28,10 @@
 #      asks two questions only a person can answer (trust the folder, turn
 #      Remote Control on); the script runs it in your terminal for that once.
 #
-# PVE_SSH comes from .env (LAN IP or Tailscale name) unless set. VIA_LAN is
-# passed to Ansible as you set it (VIA_LAN=1 before the container has joined
-# Tailscale, as for the other guests).
+# PVE_SSH comes from .env (LAN IP or Tailscale name) unless set. Ansible
+# reaches the node the same way PVE_SSH does (VIA_LAN=0 for a *.ts.net name,
+# VIA_LAN=1 otherwise), so it uses the address whose host key this computer
+# already trusts. Set VIA_LAN yourself to override.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -64,6 +65,16 @@ if [[ -z "${PVE_SSH:-}" && -f "$repo/.env" ]]; then
 fi
 [[ -n "${PVE_SSH:-}" && "$PVE_SSH" != *tail0000* ]] \
   || { echo "Set PVE_SSH (e.g. root@192.168.1.200) or run scripts/setup-bitwarden.sh" >&2; exit 1; }
+
+# Ansible goes the same way as PVE_SSH: otherwise it may pick the other
+# address (Tailscale vs LAN), whose host key isn't in known_hosts yet.
+pve_host=${PVE_SSH#*@}
+if [[ -z "${VIA_LAN:-}" ]]; then
+  if [[ "$pve_host" == *.ts.net ]]; then VIA_LAN=0; else VIA_LAN=1; fi
+fi
+export VIA_LAN
+ssh -o BatchMode=yes -o ConnectTimeout=10 "$PVE_SSH" true \
+  || { echo "Can't log in to $PVE_SSH with your SSH key (see the error above). scripts/doctor.sh shows the fix." >&2; exit 1; }
 
 # Runs a command inside the container as the coach account, on the node.
 in_ct() { ssh -o BatchMode=yes "$PVE_SSH" "pct exec $vmid -- $*"; }
@@ -152,8 +163,20 @@ step "3/5 Inside the container (previews first, then asks)"
 run_playbook() { # playbook [args]
   local pb=$1
   shift
-  echo "    -- $pb: preview"
-  (cd "$repo/ansible" && ansible-playbook "playbooks/$pb.yml" "$@" --check --diff) || true
+  echo "    -- $pb: preview (VIA_LAN=$VIA_LAN)"
+  local log
+  log=$(mktemp)
+  if ! (cd "$repo/ansible" && ansible-playbook "playbooks/$pb.yml" "$@" --check --diff) 2>&1 | tee "$log"; then
+    if grep -q 'UNREACHABLE!' "$log"; then
+      rm -f "$log"
+      echo "    Ansible couldn't reach a host (above), so nothing was applied. scripts/doctor.sh shows the fix." >&2
+      exit 1
+    fi
+    # On a brand-new container a preview can fail where a task needs an
+    # earlier task's real result (a package that isn't installed yet).
+    echo "    The preview of $pb.yml failed (above). On a new container that can be expected."
+  fi
+  rm -f "$log"
   if confirm "Apply $pb.yml?"; then
     (cd "$repo/ansible" && ansible-playbook "playbooks/$pb.yml" "$@" --diff)
   else
