@@ -37,7 +37,6 @@
     workout_mcp: /usr/local/bin/speediance-mcp
     workout_python: "{{ speediance_mcp_venv }}/bin/python3"
     workout_marker: "{{ speediance_mcp_venv }}/.proxmox-infra-version"
-    workout_claude_credentials: "{{ workout_home }}/.claude/.credentials.json"
   handlers:
     - name: Restart Remote Control
       ansible.builtin.systemd_service:
@@ -70,70 +69,12 @@
 
     # --- Claude Code ----------------------------------------------------------
 
-    - name: Folder for apt keys
-      ansible.builtin.file:
-        path: /etc/apt/keyrings
-        state: directory
-        mode: "0755"
-
-    - name: Claude Code's signing key
-      ansible.builtin.get_url:
-        url: https://downloads.claude.ai/keys/claude-code.asc
-        dest: /etc/apt/keyrings/claude-code.asc
-        mode: "0644"
-      register: workout_key
-
-    - name: Read the key's fingerprint
-      ansible.builtin.command: gpg --show-keys --with-colons /etc/apt/keyrings/claude-code.asc
-      register: workout_key_info
-      changed_when: false
-      check_mode: false
-      failed_when: false
-
-    - name: The key must be Anthropic's
-      ansible.builtin.assert:
-        that: workout_key_info.stdout is search('(?m)^fpr:+' ~ claude_code_key_fingerprint ~ ':')
-        fail_msg: >-
-          /etc/apt/keyrings/claude-code.asc isn't the Claude Code release key
-          ({{ claude_code_key_fingerprint }}). Not adding the repository.
-        quiet: true
-      when: not (ansible_check_mode and workout_key is changed)
-
-    - name: Claude Code's apt repository ({{ claude_code_channel }})
-      ansible.builtin.deb822_repository:
-        name: claude-code
-        types: deb
-        uris: "https://downloads.claude.ai/claude-code/apt/{{ claude_code_channel }}"
-        suites: "{{ claude_code_channel }}"
-        components: main
-        signed_by: /etc/apt/keyrings/claude-code.asc
-      register: workout_repo
-
-    - name: Install Claude Code
-      ansible.builtin.apt:
-        name: claude-code
-        state: present
-        update_cache: "{{ workout_repo is changed }}"
-      when: not (ansible_check_mode and workout_repo is changed)
-
-    - name: Folder for Claude Code's managed settings
-      ansible.builtin.file:
-        path: /etc/claude-code
-        state: directory
-        mode: "0755"
-
-    # Managed settings win over the account's own, and Claude Code never writes
-    # here, so this file stays exactly what the repo says.
-    - name: Claude Code settings (which speediance tools need no prompt)
-      ansible.builtin.copy:
-        dest: /etc/claude-code/managed-settings.json
-        mode: "0644"
-        content: "{{ workout_settings | to_nice_json }}\n"
+    - name: Claude Code
+      ansible.builtin.import_tasks: ../tasks/claude-code.yml
       vars:
-        workout_settings:
+        claude_code_settings:
           permissions:
             allow: "{{ workout_mcp_allowed_tools | map('regex_replace', '^', 'mcp__speediance__') | list }}"
-      notify: Restart Remote Control
 
     - name: Instructions for the coach sessions
       ansible.builtin.copy:
@@ -476,56 +417,14 @@
 
     # --- Remote Control -------------------------------------------------------
 
-    # Waits for Claude Code's sign-in (ConditionPathExists): until then it's
-    # enabled but doesn't start. scripts/workout-setup.sh does the sign-in and
-    # the one-time trust and Remote Control prompts, then starts it.
-    - name: Remote Control service
-      ansible.builtin.copy:
-        dest: /etc/systemd/system/claude-remote-control.service
-        mode: "0644"
-        content: |
-          # Installed by proxmox-infra (ansible/playbooks/workout.yml).
-          # Serves Claude Code sessions in {{ workout_dir }} to claude.ai and the
-          # Claude app, over an outbound connection. Nothing listens here.
-          [Unit]
-          Description=Claude Code Remote Control ({{ workout_rc_name }})
-          Wants=network-online.target
-          After=network-online.target
-          ConditionPathExists={{ workout_claude_credentials }}
-
-          [Service]
-          User={{ workout_user }}
-          WorkingDirectory={{ workout_dir }}
-          ExecStart=/usr/bin/claude remote-control --name "{{ workout_rc_name }}" --spawn same-dir --permission-mode {{ workout_rc_permission_mode }}
-          Restart=always
-          RestartSec=30
-
-          [Install]
-          WantedBy=multi-user.target
-      notify: Restart Remote Control
-
-    - name: Is Claude Code signed in?
-      ansible.builtin.stat:
-        path: "{{ workout_claude_credentials }}"
-      register: workout_claude_login
-
-    - name: Remote Control runs at boot
-      ansible.builtin.systemd_service:
-        name: claude-remote-control
-        enabled: true
-        daemon_reload: true
-      when: not ansible_check_mode
-
-    - name: Remote Control is running
-      ansible.builtin.systemd_service:
-        name: claude-remote-control
-        state: started
-      when: not ansible_check_mode and workout_claude_login.stat.exists
-
-    - name: Claude Code isn't signed in yet
-      ansible.builtin.debug:
-        msg: >-
-          Claude Code on {{ inventory_hostname }} isn't signed in, so Remote Control
-          is waiting. Run scripts/workout-setup.sh: it signs in (a browser link and a
-          code) and starts it.
-      when: not workout_claude_login.stat.exists
+    # scripts/workout-setup.sh does the sign-in and the one-time trust and
+    # Remote Control prompts, then starts it.
+    - name: Remote Control
+      ansible.builtin.import_tasks: ../tasks/claude-remote-control.yml
+      vars:
+        claude_rc_user: "{{ workout_user }}"
+        claude_rc_dir: "{{ workout_dir }}"
+        claude_rc_name: "{{ workout_rc_name }}"
+        claude_rc_permission_mode: "{{ workout_rc_permission_mode }}"
+        claude_rc_playbook: ansible/playbooks/workout.yml
+        claude_rc_setup: scripts/workout-setup.sh
