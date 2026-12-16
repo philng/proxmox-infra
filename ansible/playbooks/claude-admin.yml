@@ -1,0 +1,279 @@
+# Everything inside the Claude admin VM (VMID 190): Claude's account, its
+# keys, its read-only clone of this repo and the toolchain, the unlock
+# helper, Claude Code with its managed settings, and Remote Control.
+# docs/CLAUDE-ADMIN.md. Safe to re-run.
+#
+#   ansible-playbook playbooks/claude-admin.yml
+#
+# scripts/claude-admin-setup.sh runs this and the steps around it (the
+# deploy key on GitHub, the keys in Bitwarden, Claude Code's sign-in).
+#
+# Nothing here touches the node or ZFS: the VM's disk is on local-lvm.
+
+- name: Claude admin VM
+  hosts: claude-admin
+  become: true
+  vars:
+    ca_user: "{{ claude_admin_user }}"
+    ca_home: "/home/{{ claude_admin_user }}"
+    ca_dir: "{{ claude_admin_dir }}"
+    ca_repo_local: "{{ playbook_dir }}/../.."
+    # Until the tofu state moves here, Claude may not run tofu at all
+    # (an empty state would plan to create everything again).
+    ca_tofu_allowed: "{{ claude_admin_tofu | default(false) | bool }}"
+  handlers:
+    - name: Restart Remote Control
+      ansible.builtin.systemd_service:
+        name: claude-remote-control
+        state: restarted
+        daemon_reload: true
+      when: not ansible_check_mode
+
+  tasks:
+    - name: Wait for the VM (cloud-init on a first boot)
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Packages
+      ansible.builtin.apt:
+        name: [git, tmux, jq, curl, ca-certificates, python3, python3-venv, openssh-client, qemu-guest-agent, unattended-upgrades]
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Guest agent
+      ansible.builtin.service:
+        name: qemu-guest-agent
+        state: started
+        enabled: true
+
+    # --- Claude's account: no sudo, no password, no way in from outside ------
+
+    - name: Claude's account
+      ansible.builtin.user:
+        name: "{{ ca_user }}"
+        shell: /bin/bash
+        password_lock: true
+
+    - name: No sudo for Claude
+      ansible.builtin.file:
+        path: "/etc/sudoers.d/{{ ca_user }}"
+        state: absent
+
+    - name: Claude's .ssh
+      ansible.builtin.file:
+        path: "{{ ca_home }}/.ssh"
+        state: directory
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0700"
+
+    - name: Nobody logs in as Claude over SSH
+      ansible.builtin.file:
+        path: "{{ ca_home }}/.ssh/authorized_keys"
+        state: absent
+
+    # Made here and never copied out; only the public halves leave, through
+    # scripts/claude-admin-setup.sh. id_ed25519 is the gate key (the default,
+    # so Ansible's pct connection finds it), id_root_window the node-window
+    # key, id_github the read-only deploy key.
+    - name: Claude's keys
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "claude-admin {{ item }}", -f, "{{ ca_home }}/.ssh/{{ item }}"]
+        creates: "{{ ca_home }}/.ssh/{{ item }}"
+      become: true
+      become_user: "{{ ca_user }}"
+      loop: [id_ed25519, id_root_window, id_github]
+
+    # GitHub's published host key, checked by fingerprint
+    # (docs.github.com, "GitHub's SSH key fingerprints").
+    - name: GitHub's host key
+      ansible.builtin.copy:
+        dest: "{{ ca_home }}/.ssh/known_hosts_github"
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0644"
+        content: |
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+
+    - name: SSH settings (the node over the LAN, GitHub read-only)
+      ansible.builtin.copy:
+        dest: "{{ ca_home }}/.ssh/config"
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0600"
+        content: |
+          # Written by proxmox-infra (ansible/playbooks/claude-admin.yml)
+          Host node {{ pve_lan }}
+            HostName {{ pve_lan }}
+            User claude
+            IdentityFile ~/.ssh/id_ed25519
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+          Host node-root
+            HostName {{ pve_lan }}
+            User root
+            IdentityFile ~/.ssh/id_root_window
+            IdentitiesOnly yes
+            StrictHostKeyChecking accept-new
+          Host github.com
+            IdentityFile ~/.ssh/id_github
+            IdentitiesOnly yes
+            UserKnownHostsFile ~/.ssh/known_hosts_github
+            StrictHostKeyChecking yes
+
+    # --- The repo (read-only) and its toolchain -------------------------------
+
+    - name: Can the deploy key read the repo?
+      ansible.builtin.command: git ls-remote {{ claude_admin_repo }} HEAD # noqa: command-instead-of-module
+      become: true
+      become_user: "{{ ca_user }}"
+      register: ca_ls_remote
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only
+
+    - name: Say what's missing
+      ansible.builtin.debug:
+        msg: >-
+          GitHub doesn't accept the VM's deploy key yet, so the repo isn't
+          cloned. scripts/claude-admin-setup.sh adds it (read-only); then run
+          this again.
+      when: ca_ls_remote.rc != 0
+
+    - name: Clone or update the repo
+      when: ca_ls_remote.rc == 0
+      become: true
+      become_user: "{{ ca_user }}"
+      ansible.builtin.git:
+        repo: "{{ claude_admin_repo }}"
+        dest: "{{ ca_dir }}"
+        version: "{{ claude_admin_branch }}"
+        update: true
+        force: false
+
+    # The settings that aren't in git: .env without any token or secret, the
+    # inventory and the Bitwarden IDs (IDs aren't secret). The VM reaches the
+    # node over the LAN, through the gate.
+    - name: The VM's .env (no secrets)
+      ansible.builtin.copy:
+        dest: "{{ ca_dir }}/.env"
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0600"
+        content: |
+          # Written by proxmox-infra (ansible/playbooks/claude-admin.yml) from the
+          # Mac's .env, without tokens or secrets. Secrets come from an unlock
+          # window (claude-unlocked).
+          {% for line in vm_env_text.splitlines()
+               if line | trim | length > 0 and not line.startswith('#')
+               and not (line | regex_search('^(BWS_|BW_ACCESS|PVE_SSH=|VIA_LAN=|PROXMOX_VE_ENDPOINT=|TF_VAR_proxmox_ssh_address=)'))
+               and not (line | regex_search('(TOKEN|SECRET|PASSWORD|PASSPHRASE|KEY)[A-Z_]*=', ignorecase=true)) %}
+          {{ line }}
+          {% endfor %}
+          PVE_SSH="node"
+          VIA_LAN="1"
+          PROXMOX_VE_ENDPOINT="https://{{ pve_lan }}:8006/"
+          TF_VAR_proxmox_ssh_address="{{ pve_lan }}"
+      when: ca_ls_remote.rc == 0
+
+    - name: The inventory and Bitwarden IDs
+      ansible.builtin.copy:
+        src: "{{ ca_repo_local }}/{{ item }}"
+        dest: "{{ ca_dir }}/{{ item }}"
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0644"
+      loop:
+        - ansible/inventory/hosts.yml
+        - ansible/inventory/group_vars/all/bitwarden_ids.yml
+      when: ca_ls_remote.rc == 0
+
+    # Higher precedence than hosts.yml: on the VM the node is reached as
+    # `claude` through the gate, or as root with the window key in a node
+    # window (CLAUDE_WINDOW_LEVEL, set by claude-unlocked). git ignores both.
+    - name: VM-only connection settings
+      ansible.builtin.copy:
+        dest: "{{ ca_dir }}/ansible/inventory/{{ item.path }}"
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - path: host_vars/pve/claude-admin-vm.yml
+          content: |
+            # Written by proxmox-infra (playbooks/claude-admin.yml); only on the Claude admin VM.
+            ansible_host: "{{ pve_lan }}"
+            ansible_user: "{{ '{{' }} 'root' if lookup('env', 'CLAUDE_WINDOW_LEVEL') == 'node' else 'claude' {{ '}}' }}"
+            ansible_ssh_private_key_file: >-
+              {{ '{{' }} '~/.ssh/id_root_window' if lookup('env', 'CLAUDE_WINDOW_LEVEL') == 'node'
+                 else '~/.ssh/id_ed25519' {{ '}}' }}
+        - path: group_vars/lxc/claude-admin-vm.yml
+          content: |
+            # Written by proxmox-infra (playbooks/claude-admin.yml); only on the Claude admin VM.
+            ansible_host: "{{ pve_lan }}"
+            ansible_user: claude
+      loop_control:
+        label: "{{ item.path }}"
+      when: ca_ls_remote.rc == 0
+
+    - name: The toolchain (scripts/bootstrap.sh, as Claude)
+      ansible.builtin.command:
+        cmd: scripts/bootstrap.sh --no-shell-hook --no-bitwarden
+        chdir: "{{ ca_dir }}"
+        creates: "{{ ca_dir }}/.venv/bin/ansible-playbook"
+      become: true
+      become_user: "{{ ca_user }}"
+      environment:
+        ASK_NONINTERACTIVE: "1"
+      when: ca_ls_remote.rc == 0
+
+    - name: The unlock helper
+      ansible.builtin.copy:
+        src: files/claude-unlocked
+        dest: /usr/local/bin/claude-unlocked
+        mode: "0755"
+
+    # --- Claude Code ----------------------------------------------------------
+
+    - name: Claude Code
+      ansible.builtin.import_tasks: ../tasks/claude-code.yml
+      vars:
+        claude_code_settings:
+          permissions:
+            # Web search and fetch are fine (docs, release notes).
+            allow: [WebSearch, WebFetch]
+            # Changes and anything secret: Philip approves each one on his phone.
+            ask:
+              - Bash(claude-unlocked:*)
+              - Bash(ssh node-root:*)
+            deny: "{{ ['Bash(git push:*)', 'Bash(gh:*)', 'Read(./.env)', 'Read(~/.ssh/**)']
+                      + ([] if ca_tofu_allowed else ['Bash(tofu:*)', 'Bash(scripts/apply.sh:*)', 'Bash(claude-unlocked scripts/apply.sh:*)',
+                                                     'Bash(claude-unlocked tofu:*)']) }}"
+
+    - name: Claude's instructions on this VM
+      block:
+        - name: Folder
+          ansible.builtin.file:
+            path: "{{ ca_home }}/.claude"
+            state: directory
+            owner: "{{ ca_user }}"
+            group: "{{ ca_user }}"
+            mode: "0700"
+        - name: CLAUDE.md (asking, reporting, what it can reach)
+          ansible.builtin.copy:
+            src: files/claude-admin-CLAUDE.md
+            dest: "{{ ca_home }}/.claude/CLAUDE.md"
+            owner: "{{ ca_user }}"
+            group: "{{ ca_user }}"
+            mode: "0644"
+
+    - name: Remote Control
+      ansible.builtin.import_tasks: ../tasks/claude-remote-control.yml
+      vars:
+        claude_rc_user: "{{ ca_user }}"
+        claude_rc_dir: "{{ ca_dir }}"
+        claude_rc_name: "{{ claude_admin_rc_name }}"
+        claude_rc_permission_mode: default
+        claude_rc_playbook: ansible/playbooks/claude-admin.yml
+        claude_rc_setup: scripts/claude-admin-setup.sh

@@ -6,14 +6,68 @@
 #   VIA_LAN=1 ansible-playbook playbooks/vm-media.yml
 #
 #   - Home Assistant OS: its disk image (playbooks/haos-image.yml).
-#   - Fedora CoreOS: its Proxmox VE image, and your GitHub SSH keys in
-#     .generated/ for tofu's cloud-init drive (group_vars/all/fedora.yml).
-# Each only when that VM is turned on (TF_VAR_haos_enabled /
-# TF_VAR_fedora_enabled in .env, see group_vars/all/vms.yml).
+#   - Your GitHub SSH keys in .generated/ for tofu's cloud-init drives
+#     (Fedora CoreOS and the Claude admin VM).
+#   - Fedora CoreOS: its Proxmox VE image (group_vars/all/fedora.yml).
+#   - Claude admin: Debian's cloud image (group_vars/all/claude-admin.yml).
+# Each only when that VM is turned on (TF_VAR_haos_enabled,
+# TF_VAR_fedora_enabled, TF_VAR_claude_admin_enabled in .env, see
+# group_vars/all/vms.yml).
 
 - name: Home Assistant OS image
   ansible.builtin.import_playbook: haos-image.yml
   when: haos_vm_enabled | bool
+
+- name: Your SSH keys for the VMs' cloud-init drives
+  hosts: proxmox
+  gather_facts: false
+  vars:
+    vm_keys_file: "{{ playbook_dir }}/../../.generated/github-ssh-keys.pub"
+  tasks:
+    - name: Only when a VM that uses them is on
+      ansible.builtin.meta: end_play
+      when: not (fedora_vm_enabled | bool or claude_admin_vm_enabled | bool)
+
+    - name: Fetch your SSH keys from GitHub
+      ansible.builtin.uri:
+        url: "https://github.com/{{ admin_user_github_keys }}.keys"
+        return_content: true
+        timeout: 15
+      delegate_to: localhost
+      run_once: true
+      register: vm_github_keys
+      check_mode: false # a read-only GET; the preview needs the keys too
+
+    - name: Collect the keys
+      ansible.builtin.set_fact:
+        vm_ssh_keys: >-
+          {{ (vm_github_keys.content.splitlines() | map('trim')
+              | select('match', '^(ssh-|ecdsa-|sk-)') | list) + admin_user_extra_keys }}
+
+    - name: GitHub must answer with at least one key
+      ansible.builtin.assert:
+        that: vm_ssh_keys | length > 0
+        fail_msg: >-
+          https://github.com/{{ admin_user_github_keys }}.keys has no keys, so you
+          couldn't log in to the VMs. Add one on GitHub. Nothing was changed.
+        quiet: true
+
+    - name: Folder for tofu's generated inputs
+      ansible.builtin.file:
+        path: "{{ vm_keys_file | dirname }}"
+        state: directory
+        mode: "0755"
+      delegate_to: localhost
+      run_once: true
+
+    # tofu puts these on the VMs' cloud-init drives (tofu/fedora.tf, tofu/claude-admin.tf).
+    - name: Write the keys for tofu
+      ansible.builtin.copy:
+        dest: "{{ vm_keys_file }}"
+        content: "{{ vm_ssh_keys | join('\n') }}\n"
+        mode: "0644"
+      delegate_to: localhost
+      run_once: true
 
 - name: Fedora CoreOS image
   hosts: proxmox
@@ -21,7 +75,6 @@
   vars:
     coreos_path: "{{ coreos_image_dir }}/{{ coreos_image }}"
     coreos_xz: "/var/tmp/{{ coreos_image }}.xz"
-    coreos_keys_file: "{{ playbook_dir }}/../../.generated/github-ssh-keys.pub"
   tasks:
     - name: Skip Fedora CoreOS when it's turned off
       when: not (fedora_vm_enabled | bool)
@@ -31,47 +84,6 @@
             msg: Fedora CoreOS is off (TF_VAR_fedora_enabled isn't true in .env), so no image or keys.
         - name: End here
           ansible.builtin.meta: end_host
-
-    - name: Fetch your SSH keys from GitHub
-      ansible.builtin.uri:
-        url: "https://github.com/{{ admin_user_github_keys }}.keys"
-        return_content: true
-        timeout: 15
-      delegate_to: localhost
-      run_once: true
-      register: fedora_github_keys
-      check_mode: false # a read-only GET; the preview needs the keys too
-
-    - name: Collect the keys
-      ansible.builtin.set_fact:
-        fedora_ssh_keys: >-
-          {{ (fedora_github_keys.content.splitlines() | map('trim')
-              | select('match', '^(ssh-|ecdsa-|sk-)') | list) + admin_user_extra_keys }}
-
-    - name: GitHub must answer with at least one key
-      ansible.builtin.assert:
-        that: fedora_ssh_keys | length > 0
-        fail_msg: >-
-          https://github.com/{{ admin_user_github_keys }}.keys has no keys, so you
-          couldn't log in to the Fedora CoreOS VM. Add one on GitHub. Nothing was changed.
-        quiet: true
-
-    - name: Folder for tofu's generated inputs
-      ansible.builtin.file:
-        path: "{{ coreos_keys_file | dirname }}"
-        state: directory
-        mode: "0755"
-      delegate_to: localhost
-      run_once: true
-
-    # tofu puts these on the VM's cloud-init drive (tofu/fedora.tf).
-    - name: Write the keys for tofu
-      ansible.builtin.copy:
-        dest: "{{ coreos_keys_file }}"
-        content: "{{ fedora_ssh_keys | join('\n') }}\n"
-        mode: "0644"
-      delegate_to: localhost
-      run_once: true
 
     - name: Is the CoreOS image already there?
       ansible.builtin.stat:
@@ -128,3 +140,48 @@
         - "{{ coreos_image_dir }}/fedora-netinst.iso"
         - "{{ coreos_image_dir }}/fedora-kickstart.img"
         - /var/lib/proxmox-infra/fedora-kickstart
+
+- name: Claude admin image (Debian cloud)
+  hosts: proxmox
+  vars:
+    ca_path: "{{ claude_admin_image_dir }}/{{ claude_admin_image }}"
+  tasks:
+    - name: Skip the Claude admin image when it's turned off
+      ansible.builtin.meta: end_play
+      when: not (claude_admin_vm_enabled | bool)
+
+    - name: Is the Debian image already there?
+      ansible.builtin.stat:
+        path: "{{ ca_path }}"
+      register: ca_stat
+
+    - name: Fetch the Debian image
+      when: not ca_stat.stat.exists
+      block:
+        - name: Read Debian's checksums
+          ansible.builtin.uri:
+            url: "{{ claude_admin_image_sums }}"
+            return_content: true
+          register: ca_sums
+          check_mode: false # a read-only GET
+
+        - name: Find this image's checksum
+          ansible.builtin.set_fact:
+            ca_sha512: >-
+              {{ ca_sums.content.splitlines() | select('search', '\\s' ~ (claude_admin_image_url | basename) ~ '$')
+                 | map('split') | map('first') | first | default('') }}
+
+        - name: Debian must list it
+          ansible.builtin.assert:
+            that: ca_sha512 | length == 128
+            fail_msg: "{{ claude_admin_image_url | basename }} isn't in {{ claude_admin_image_sums }}. Nothing was downloaded."
+            quiet: true
+
+        # Saved under the name tofu imports (.img, like the other images).
+        - name: Download the Debian image
+          ansible.builtin.get_url:
+            url: "{{ claude_admin_image_url }}"
+            dest: "{{ ca_path }}"
+            checksum: "sha512:{{ ca_sha512 }}"
+            mode: "0644"
+            timeout: 120

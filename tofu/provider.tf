@@ -6,8 +6,17 @@ provider "bitwarden-secrets" {}
 
 # Endpoint comes from PROXMOX_VE_ENDPOINT. The API token is read from
 # Bitwarden (secret "proxmox/api-token"), so nothing secret lives on disk.
+# On the Claude admin VM, an unlock window hands out a token that expires
+# with it (TF_VAR_proxmox_api_token, docs/CLAUDE-ADMIN.md), used instead.
+variable "proxmox_api_token" {
+  description = "A Proxmox API token to use instead of proxmox/api-token from Bitwarden. Set only by the Claude admin VM's unlock window."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 provider "proxmox" {
-  api_token = data.bitwarden-secrets_secret.proxmox_api_token.value
+  api_token = var.proxmox_api_token != "" ? var.proxmox_api_token : data.bitwarden-secrets_secret.proxmox_api_token.value
 
   # Some actions (disk image imports, snippets) need SSH to the node.
   # It goes over Tailscale by default (proxmox_ssh_address); set it to the

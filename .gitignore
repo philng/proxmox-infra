@@ -42,3 +42,7 @@ dns/hosts.json
 
 # Coaching memory to import into speediance-mcp (personal; playbooks/workout.yml)
 ansible/files/apps/workout/*.json
+
+# Written by playbooks/claude-admin.yml, only on the Claude admin VM
+ansible/inventory/host_vars/pve/claude-admin-vm.yml
+ansible/inventory/group_vars/lxc/claude-admin-vm.yml

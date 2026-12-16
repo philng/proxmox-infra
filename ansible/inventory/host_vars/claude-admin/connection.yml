@@ -1,0 +1,11 @@
+# How Ansible reaches the Claude admin VM: always its LAN name from UniFi
+# (claude-admin.home.arpa). It is never on the tailnet. It logs in as your
+# own login, whose keys come from tofu's cloud-init drive and who has
+# passwordless sudo there; Claude's account has neither.
+ansible_host: "{{ claude_admin_hostname ~ '.' ~ local_domain }}"
+ansible_user: "{{ admin_user }}"
+
+# A new VM has a new host key: accept it the first time, but still refuse a
+# key that CHANGES. After rebuilding it: ssh-keygen -R claude-admin.home.arpa
+ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
+ansible_ssh_use_tty: false
