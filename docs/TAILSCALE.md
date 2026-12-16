@@ -6,7 +6,7 @@ with your GitHub keys stays on as the fallback for when Tailscale is down.
 
 | | Primary | Fallback |
 |---|---|---|
-| You | `ssh root@pve` (Tailscale SSH) | `ssh root@192.168.1.200` (GitHub key) |
+| You | `ssh root@pve` (Tailscale SSH; sshd with your key once [hardened](#hardening-the-node)) | `ssh root@192.168.1.200` (GitHub key) |
 | Ansible | default | `VIA_LAN=1 ansible-playbook ...` |
 | tofu | `pve.<tailnet>.ts.net` | set `PROXMOX_VE_ENDPOINT` and `TF_VAR_proxmox_ssh_address` to the LAN IP |
 | Web UI | `https://pve.<tailnet>.ts.net:8006` | `https://192.168.1.200:8006` |
@@ -61,7 +61,7 @@ ansible-playbook playbooks/proxmox-host.yml          # from now on: Tailscale
 ```
 
 - **The Proxmox node**: installed with Tailscale's official script and
-  joined with `--ssh`.
+  joined with `--ssh`, or without it once [hardened](#hardening-the-node).
 - **The Fedora CoreOS VM**: Tailscale comes with machine-setup's image;
   `playbooks/fedora.yml` (and `tailscale.yml`) joins it with `--ssh`.
 - **LXCs**: Tailscale needs `/dev/net/tun`. The playbook adds it on the node
@@ -80,3 +80,51 @@ ansible-playbook playbooks/proxmox-host.yml          # from now on: Tailscale
 3. tofu and the scripts: `scripts/setup-bitwarden.sh --node 192.168.1.200`
    (switch back with `--node pve.<tailnet>.ts.net`)
 4. Web UI: `https://192.168.1.200:8006`, root@pam with `pve/root-password`.
+
+## Hardening the node
+
+Off by default. Once on, the node is the one machine on the tailnet that
+being signed in as you isn't enough to reach:
+
+- **tofu retags the node `tag:pve`.** Only the devices named in `.env`
+  reach it: SSH (22) from `TF_VAR_tailscale_pve_ssh_devices`, the web UI
+  (8006) from `TF_VAR_tailscale_pve_web_devices`. The homelab can't reach
+  it at all (a policy test checks this).
+- **Ansible turns Tailscale SSH off on the node.** Tailscale SSH skips
+  `authorized_keys`, so with it on, any device the policy lets in gets root.
+  Off, logins over the tailnet go through sshd with your key, like on the
+  LAN. The playbook refuses to switch it off while root has no key.
+- **New devices need your approval** in the admin console, and your own
+  devices sign in again every 90 days (tagged machines don't expire).
+- The Claude admin VM stays off the tailnet and reaches the node over the
+  LAN ([CLAUDE-ADMIN.md](CLAUDE-ADMIN.md)).
+
+The device names are home-specific, so they live in `.env`.
+`scripts/setup-bitwarden.sh` starts both lists with this computer's name and
+prints your phones' names; add the phone that taps *Unlock Claude*:
+
+```sh
+scripts/env-set.sh TF_VAR_tailscale_pve_ssh_devices "my-mac,my-iphone"
+```
+
+### Turning it on
+
+1. **Manual, once:** a new OAuth credential (*Settings → Trust credentials*),
+   since a credential can't gain scopes later. Give it **Write** on
+   everything the current one has, plus **Devices core** with tags
+   `tag:homelab` and `tag:pve`, **Auth keys** with both tags, and
+   **Feature settings**. The console only offers `tag:pve` once it's in the
+   policy, so apply tofu once first: it adds the tag before anything uses it.
+2. `scripts/setup-bitwarden.sh --replace-tailscale-oauth` stores it. Then
+   delete the old credential in the console.
+3. `scripts/env-set.sh TF_VAR_tailscale_harden true`
+4. `scripts/dry-run.sh`, then `scripts/apply.sh` (tofu: tag, grants, device
+   approval, key expiry).
+5. `ansible-playbook playbooks/proxmox-host.yml` (Tailscale SSH off). Run
+   it from a device in the SSH list, or with `VIA_LAN=1`.
+
+If you get locked out, the LAN way in (above) still works.
+Turning it off again: `scripts/env-set.sh TF_VAR_tailscale_harden false`,
+apply, and run the playbook. tofu then stops managing the tag and the
+tailnet settings but leaves them as they are; the node gets
+`tag:homelab` back when it next joins, or set it in the console.

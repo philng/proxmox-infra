@@ -1,0 +1,11 @@
+# The hardened node (docs/TAILSCALE.md#hardening-the-node): with
+# TF_VAR_tailscale_harden=true in .env, tofu moves the node to tag:pve and
+# only the devices listed in .env reach it. Tailscale SSH goes off here,
+# because it would let any device tofu allows in without a key; logins then
+# go through sshd and its authorized_keys, like on the LAN.
+tailscale_harden: >-
+  {{ ((vm_env_text | regex_search('^TF_VAR_tailscale_harden="?(true|false)', '\1', multiline=True) | default([''], true) | first)
+      or lookup('ansible.builtin.env', 'TF_VAR_tailscale_harden')
+      or 'false') | bool }}
+tailscale_tags: "{{ ['tag:pve'] if tailscale_harden else ['tag:homelab'] }}"
+tailscale_ssh: "{{ not tailscale_harden }}"

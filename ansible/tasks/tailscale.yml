@@ -1,4 +1,5 @@
-# Install Tailscale and join the tailnet with Tailscale SSH on.
+# Install Tailscale and join the tailnet, with Tailscale SSH on unless the
+# host sets tailscale_ssh: false (the hardened node, group_vars/proxmox).
 # Regular sshd is left running, so LAN SSH keeps working if Tailscale is down.
 - name: Check for tailscale
   ansible.builtin.command: which tailscale
@@ -56,14 +57,45 @@
       - "--auth-key={{ lookup('bitwarden.secrets.lookup', bitwarden_ids.tailscale.auth_key) }}"
       - "--hostname={{ tailscale_hostname | default(inventory_hostname) }}"
       - "--advertise-tags={{ tailscale_tags | join(',') }}"
-      - "--ssh={{ tailscale_ssh | lower }}"
+      - "--ssh={{ tailscale_ssh | bool | lower }}"
   changed_when: true
   no_log: true
 
-- name: Keep Tailscale SSH setting in line
-  ansible.builtin.command:
-    argv: [tailscale, set, "--ssh={{ tailscale_ssh | lower }}"]
+- name: Read Tailscale's own settings
+  ansible.builtin.command: tailscale debug prefs
+  register: ts_prefs
   changed_when: false
+  failed_when: false
+  check_mode: false # read-only
+
+- name: Keep Tailscale SSH setting in line
+  when: ts_ssh_now | bool != tailscale_ssh | bool
+  vars:
+    ts_ssh_now: "{{ (ts_prefs.stdout | from_json).RunSSH | default(false) if ts_prefs.rc == 0 else tailscale_ssh | bool }}"
+  block:
+    # Without Tailscale SSH, logins over the tailnet need a key in sshd's
+    # authorized_keys. Refuse to switch it off before one is there.
+    - name: Make sure sshd has a key to let you in
+      ansible.builtin.shell: test -s ~/.ssh/authorized_keys
+      changed_when: false
+      when: not tailscale_ssh | bool
+
+    # This connection may itself be a Tailscale SSH session, which ends when
+    # Tailscale SSH goes off, so run it detached and reconnect (now via sshd).
+    - name: Switch Tailscale SSH {{ 'on' if tailscale_ssh | bool else 'off' }}
+      ansible.builtin.shell: sleep 2; tailscale set --ssh={{ tailscale_ssh | bool | lower }}
+      async: 30
+      poll: 0
+      changed_when: true
+
+    - name: Reconnect after the switch
+      ansible.builtin.meta: reset_connection
+
+    - name: Wait until this host answers again
+      ansible.builtin.wait_for_connection:
+        delay: 5
+        timeout: 60
+      when: not ansible_check_mode
 
 # Hosts that set tailscale_hostname keep that name on the tailnet, also after
 # a rename (the join above only names a machine the first time).
