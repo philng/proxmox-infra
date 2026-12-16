@@ -39,7 +39,7 @@ Code's sign-in. Settings: `inventory/group_vars/all/claude-admin.yml`.
 |---|---|
 | `claude` account | Claude Code runs here. No sudo, no password, no SSH login |
 | Keys | Made in the VM, never copied out: the gate key, the node-window key, the GitHub deploy key (read-only) |
-| `~/proxmox-infra` | The clone, plus `.env` copied from yours without any token or secret, your `hosts.yml` and the Bitwarden IDs |
+| `~/proxmox-infra` | The clone, plus `.env` copied from yours without any token or secret, your `hosts.yml` and `home.yml`, and the Bitwarden IDs |
 | `claude-unlocked CMD` | Runs CMD with what the open window hands out, in memory only. Locked, it stops and says so |
 | Managed settings | Web search and fetch allowed; `claude-unlocked` and root on the node ask first (Remote Control shows the question on your phone); `git push`, `gh`, `.env` and `~/.ssh` refused; tofu refused until the state moves to the VM (`claude_admin_tofu: true`) |
 | `~/.claude/CLAUDE.md` | Ask before every change, report after, report errors as they happen, stop after two failed fixes, report drift and stop |
