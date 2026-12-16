@@ -246,9 +246,27 @@
         stdin: "{{ lookup('bitwarden.secrets.lookup', workout_bw.password) }}"
       when: workout_signin_needed | bool and workout_has_login | bool
       timeout: 300
-      changed_when: true
+      register: workout_signin
+      changed_when: workout_signin.rc | default(1) == 0
+      failed_when: false
       no_log: true
       notify: Restart Remote Control
+
+    # The task above hides everything because its arguments hold the
+    # password. Its output never does (speediance-mcp doesn't print it), so
+    # show that, with the email address masked, and fail on a bad sign-in.
+    - name: Speediance sign-in result
+      ansible.builtin.fail:
+        msg: >-
+          Speediance sign-in failed (exit {{ workout_signin.rc | default('?') }}):
+          {{ ((workout_signin.stderr | default('')) ~ ' ' ~ (workout_signin.stdout | default('')))
+             | regex_replace('[^\\s@]+@[^\\s@]+', '<email>') | trim
+             or (workout_signin.msg | default('no output')) }}.
+          "Login failed" with a message from Speediance means the email or password in
+          Bitwarden (speediance/email, speediance/password) is wrong; fix it there and run again.
+      when:
+        - workout_signin is not skipped
+        - workout_signin.rc | default(1) != 0
 
     - name: Speediance isn't signed in
       ansible.builtin.debug:
