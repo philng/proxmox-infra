@@ -36,14 +36,6 @@ speediance_unit: lb
 # there are skipped, so re-running adds nothing.
 workout_import_file: "{{ playbook_dir }}/../files/apps/workout/coaching-import.json"
 
-# Claude Code from Anthropic's signed apt repository. stable is about a week
-# behind latest and skips releases with big regressions. It updates with
-# the other packages (playbooks/updates.yml).
-claude_code_channel: stable
-# The signing key's fingerprint (code.claude.com/docs/en/setup). The
-# playbook refuses a key that doesn't match.
-claude_code_key_fingerprint: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE # gitleaks:allow (public key fingerprint)
-
 # Remote Control: the session list name at claude.ai/code and in the Claude
 # app, and the permission mode sessions start in (default = asks before
 # anything not allowed in /etc/claude-code/managed-settings.json).

@@ -1,0 +1,72 @@
+# Claude Code from Anthropic's signed apt repository, and its managed
+# settings. Shared by the containers and VMs that run Claude Code
+# (playbooks/workout.yml, and the admin VM). Updates come with the other
+# packages (playbooks/updates.yml).
+#
+# Variables:
+#   claude_code_channel, claude_code_key_fingerprint   group_vars/all/claude-code.yml
+#   claude_code_settings   dict written to /etc/claude-code/managed-settings.json
+#                          (permissions and the like; wins over the account's own)
+# The play needs a "Restart Remote Control" handler (tasks/claude-remote-control.yml
+# describes it); a settings change notifies it.
+
+- name: Folder for apt keys
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Claude Code's signing key
+  ansible.builtin.get_url:
+    url: https://downloads.claude.ai/keys/claude-code.asc
+    dest: /etc/apt/keyrings/claude-code.asc
+    mode: "0644"
+  register: claude_code_key
+
+- name: Read the key's fingerprint
+  ansible.builtin.command: gpg --show-keys --with-colons /etc/apt/keyrings/claude-code.asc
+  register: claude_code_key_info
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: The key must be Anthropic's
+  ansible.builtin.assert:
+    that: claude_code_key_info.stdout is search('(?m)^fpr:+' ~ claude_code_key_fingerprint ~ ':')
+    fail_msg: >-
+      /etc/apt/keyrings/claude-code.asc isn't the Claude Code release key
+      ({{ claude_code_key_fingerprint }}). Not adding the repository.
+    quiet: true
+  when: not (ansible_check_mode and claude_code_key is changed)
+
+- name: Claude Code's apt repository ({{ claude_code_channel }})
+  ansible.builtin.deb822_repository:
+    name: claude-code
+    types: deb
+    uris: "https://downloads.claude.ai/claude-code/apt/{{ claude_code_channel }}"
+    suites: "{{ claude_code_channel }}"
+    components: main
+    signed_by: /etc/apt/keyrings/claude-code.asc
+  register: claude_code_repo
+
+- name: Install Claude Code
+  ansible.builtin.apt:
+    name: claude-code
+    state: present
+    update_cache: "{{ claude_code_repo is changed }}"
+  when: not (ansible_check_mode and claude_code_repo is changed)
+
+- name: Folder for Claude Code's managed settings
+  ansible.builtin.file:
+    path: /etc/claude-code
+    state: directory
+    mode: "0755"
+
+# Managed settings win over the account's own, and Claude Code never writes
+# here, so this file stays exactly what the repo says.
+- name: Claude Code managed settings
+  ansible.builtin.copy:
+    dest: /etc/claude-code/managed-settings.json
+    mode: "0644"
+    content: "{{ claude_code_settings | to_nice_json }}\n"
+  notify: Restart Remote Control

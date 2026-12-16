@@ -1,0 +1,10 @@
+# Claude Code, wherever it's installed (tasks/claude-code.yml): the workout
+# container and the admin VM.
+
+# Claude Code from Anthropic's signed apt repository. stable is about a week
+# behind latest and skips releases with big regressions. It updates with
+# the other packages (playbooks/updates.yml).
+claude_code_channel: stable
+# The signing key's fingerprint (code.claude.com/docs/en/setup). The
+# playbook refuses a key that doesn't match.
+claude_code_key_fingerprint: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE # gitleaks:allow (public key fingerprint)

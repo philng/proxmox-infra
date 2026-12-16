@@ -1,0 +1,68 @@
+# A Claude Code Remote Control server as a systemd service: serves Claude
+# Code sessions in a folder to claude.ai and the Claude app over an outbound
+# connection. Nothing listens on the machine. It waits for Claude Code's
+# sign-in (ConditionPathExists): until then it's enabled but doesn't start.
+#
+# Variables:
+#   claude_rc_user             the account it runs as (no sudo)
+#   claude_rc_dir              the folder sessions start in (not the home folder:
+#                              Claude Code doesn't save workspace trust for that)
+#   claude_rc_name             its name in the session list
+#   claude_rc_permission_mode  e.g. default (asks before anything not allowed)
+#   claude_rc_playbook         the playbook installing it, named in the unit
+#   claude_rc_setup            what to run to sign in, named in the message
+# The play needs this handler:
+#   - name: Restart Remote Control
+#     ansible.builtin.systemd_service: {name: claude-remote-control, state: restarted, daemon_reload: true}
+#     when: not ansible_check_mode
+
+- name: Remote Control service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/claude-remote-control.service
+    mode: "0644"
+    content: |
+      # Installed by proxmox-infra ({{ claude_rc_playbook }}).
+      # Serves Claude Code sessions in {{ claude_rc_dir }} to claude.ai and the
+      # Claude app, over an outbound connection. Nothing listens here.
+      [Unit]
+      Description=Claude Code Remote Control ({{ claude_rc_name }})
+      Wants=network-online.target
+      After=network-online.target
+      ConditionPathExists=/home/{{ claude_rc_user }}/.claude/.credentials.json
+
+      [Service]
+      User={{ claude_rc_user }}
+      WorkingDirectory={{ claude_rc_dir }}
+      ExecStart=/usr/bin/claude remote-control --name "{{ claude_rc_name }}" --spawn same-dir --permission-mode {{ claude_rc_permission_mode }}
+      Restart=always
+      RestartSec=30
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Restart Remote Control
+
+- name: Is Claude Code signed in?
+  ansible.builtin.stat:
+    path: /home/{{ claude_rc_user }}/.claude/.credentials.json
+  register: claude_rc_login
+
+- name: Remote Control runs at boot
+  ansible.builtin.systemd_service:
+    name: claude-remote-control
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Remote Control is running
+  ansible.builtin.systemd_service:
+    name: claude-remote-control
+    state: started
+  when: not ansible_check_mode and claude_rc_login.stat.exists
+
+- name: Claude Code isn't signed in yet
+  ansible.builtin.debug:
+    msg: >-
+      Claude Code on {{ inventory_hostname }} isn't signed in, so Remote Control
+      is waiting. Run {{ claude_rc_setup }}: it signs in (a browser link and a
+      code) and starts it.
+  when: not claude_rc_login.stat.exists
