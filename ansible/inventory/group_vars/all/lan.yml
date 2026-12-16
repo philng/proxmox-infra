@@ -18,4 +18,3 @@ guest_vlans:
   fedora: 50
   claude-admin: 50
   haos: 20
-
