@@ -33,7 +33,7 @@
     workout_bw: "{{ (bitwarden_ids | default({})).speediance | default({}) }}"
     workout_home: "/home/{{ workout_user }}"
     workout_has_login: >-
-      {{ (workout_bw.email | default('') | length > 0) and (workout_bw.password | default('') | length > 0) }}
+      {{ (workout_bw.email | default('', true) | length > 0) and (workout_bw.password | default('', true) | length > 0) }}
     workout_mcp: /usr/local/bin/speediance-mcp
     workout_python: "{{ speediance_mcp_venv }}/bin/python3"
     workout_marker: "{{ speediance_mcp_venv }}/.proxmox-infra-version"
@@ -168,7 +168,7 @@
       failed_when: false
 
     - name: Install speediance-mcp {{ speediance_mcp_version[:12] }}
-      when: (workout_installed.content | default('') | b64decode | trim) != speediance_mcp_version
+      when: (workout_installed.content | default('', true) | b64decode | trim) != speediance_mcp_version
       block:
         - name: Virtualenv for speediance-mcp
           ansible.builtin.command:
@@ -209,9 +209,9 @@
       ansible.builtin.set_fact:
         workout_signin_needed: >-
           {{ workout_status.rc | default(1) != 0
-             or (workout_status.stdout | default('')) is not search('(?m)^Client type: ' ~ speediance_client_type ~ '$')
+             or (workout_status.stdout | default('', true)) is not search('(?m)^Client type: ' ~ speediance_client_type ~ '$')
              or (workout_has_login | bool
-                 and (workout_status.stdout | default('') | lower) is not search('(?m)^account: '
+                 and (workout_status.stdout | default('', true) | lower) is not search('(?m)^account: '
                       ~ (lookup('bitwarden.secrets.lookup', workout_bw.email) | lower | regex_escape) ~ '$')) }}
       no_log: true
 
@@ -257,14 +257,14 @@
       register: workout_import
 
     - name: Import coaching memory
-      when: workout_bw.coaching_import | default('') | length > 0 or workout_import.stat.exists
+      when: workout_bw.coaching_import | default('', true) | length > 0 or workout_import.stat.exists
       block:
         # Bitwarden first, so a rebuilt container gets it with no file around.
         - name: Copy the coaching memory over
           ansible.builtin.copy:
             content: >-
               {{ lookup('bitwarden.secrets.lookup', workout_bw.coaching_import)
-                 if workout_bw.coaching_import | default('') | length > 0
+                 if workout_bw.coaching_import | default('', true) | length > 0
                  else lookup('ansible.builtin.file', workout_import_file) }}
             dest: "{{ workout_home }}/.coaching-import.json"
             owner: "{{ workout_user }}"
