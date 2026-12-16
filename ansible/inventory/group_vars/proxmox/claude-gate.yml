@@ -1,0 +1,32 @@
+# The node side of the Claude admin VM (playbooks/claude-gate.yml,
+# docs/CLAUDE-ADMIN.md). Nothing here is specific to your home: addresses and
+# keys come from .env and Bitwarden.
+
+# Guests Claude may run commands in (pct exec), and only during a window.
+# Never the fileserver (100): its shares are ZFS. The gate also refuses any
+# container that has a host bind mount, whatever this list says.
+claude_gate_guests: [101, 102, 103]
+
+# Window lengths in minutes: the default, the most for guests and tofu, and
+# the most for the node level (root on the node).
+claude_gate_minutes_default: 60
+claude_gate_minutes_max: 240
+claude_gate_node_minutes_max: 30
+
+# The Proxmox user whose API token a window hands out, and its role
+# (scripts/token-role.sh guests creates TofuGuests).
+claude_gate_tofu_user: tofu@pve
+claude_gate_tofu_role: TofuGuests
+
+# The admin VM's LAN address: its keys only work from there. From .env
+# (CLAUDE_ADMIN_ADDRESS, set by scripts/claude-admin-setup.sh), not git.
+claude_gate_vm_address: >-
+  {{ (vm_env_text | regex_search('^CLAUDE_ADMIN_ADDRESS="?([0-9a-fA-F.:/]+)', '\1', multiline=True) | default([''], true) | first)
+     or lookup('ansible.builtin.env', 'CLAUDE_ADMIN_ADDRESS') }}
+
+# Paths the root gate refuses on top of zfs/zpool/pvesm: the fileserver's
+# bind-mounted host folders and the pools they live on.
+claude_gate_pool_paths: >-
+  {{ (hostvars['fileserver'].lxc_bind_mounts | default([]) | map(attribute='host') | list)
+     + (hostvars['fileserver'].lxc_bind_mounts | default([]) | map(attribute='host')
+        | map('regex_replace', '^(/[^/]+).*$', '\1') | unique | list) }}

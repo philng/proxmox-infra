@@ -304,6 +304,18 @@ resource "local_file" "ansible_bitwarden_ids" {
             coaching_import = lookup(local.bw_secret_ids, "speediance/coaching-import", null)
           }
 
+          # The Claude admin VM's gate on the node (playbooks/claude-gate.yml),
+          # saved by scripts/claude-admin-setup.sh. Public keys, and what a
+          # window hands out.
+          claude = {
+            node_public_key           = lookup(local.bw_secret_ids, "claude/node-public-key", null)
+            root_window_public_key    = lookup(local.bw_secret_ids, "claude/root-window-public-key", null)
+            unlock_keys               = lookup(local.bw_secret_ids, "claude/unlock-keys", null)
+            state_passphrase          = lookup(local.bw_secret_ids, "tofu/state-passphrase", null)
+            window_bws_token          = lookup(local.bw_secret_ids, "claude/window-bws-token", null)
+            window_drive_backup_token = lookup(local.bw_secret_ids, "claude/window-drive-backup-token", null)
+          }
+
           samba = {
             for u in local.samba_users : u => { password = bitwarden-secrets_secret.samba_password[u].id }
           }

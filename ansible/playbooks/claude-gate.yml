@@ -1,0 +1,245 @@
+# The node side of the Claude admin VM (docs/CLAUDE-ADMIN.md):
+#   - user `claude`: the VM's key. Every command goes through claude-gate,
+#     which logs it. Reads (pct/qm list, status, config) always work;
+#     `pct exec` into claude_gate_guests only while a window is open.
+#   - user `claude-unlock`: your phone's and Mac's keys. They can only open,
+#     close or check a window (claude-window on|off|status).
+#   - a window hands the VM a Proxmox API token that expires with it, the
+#     secrets in /etc/claude-gate/secrets, and at the node level a root key
+#     entry that sshd stops accepting at the window's end.
+#   - everything is logged: journalctl -t claude-gate
+#
+# STORAGE IS OFF LIMITS: nothing here touches ZFS, disks or mounts, and the
+# gate refuses zfs, zpool, pvesm, the fileserver and any bind-mounted guest.
+#
+#   source scripts/load-secrets.sh && cd ansible
+#   ansible-playbook playbooks/claude-gate.yml --check --diff
+#   ansible-playbook playbooks/claude-gate.yml --diff
+#
+# Keys and secrets come from Bitwarden (claude/*, tofu/state-passphrase);
+# scripts/claude-admin-setup.sh puts them there. Safe to re-run.
+
+- name: Claude admin gate on the node
+  hosts: proxmox
+  # Ansible logs in as root here, and Proxmox has no sudo package by default.
+  vars:
+    claude_bw: "{{ (bitwarden_ids | default({})).claude | default({}) }}"
+  handlers:
+    - name: Handlers
+      ansible.builtin.import_tasks: ../tasks/handlers.yml
+  tasks:
+    - name: Sudo (the gate's only way to root)
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+
+    - name: The two gate accounts (no password, no shell of their own)
+      ansible.builtin.user:
+        name: "{{ item }}"
+        system: true
+        create_home: true
+        home: "/var/lib/{{ item }}"
+        shell: /bin/sh
+        password_lock: true
+      loop: [claude, claude-unlock]
+
+    - name: Settings folders
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop: [/etc/claude-gate, /etc/claude-gate/secrets]
+
+    - name: Gate settings
+      ansible.builtin.copy:
+        dest: /etc/claude-gate/config.json
+        mode: "0600"
+        content: "{{ claude_gate_config | to_nice_json }}\n"
+      vars:
+        claude_gate_config:
+          guests: "{{ claude_gate_guests | map('int') | list }}"
+          minutes_default: "{{ claude_gate_minutes_default | int }}"
+          minutes_max: "{{ claude_gate_minutes_max | int }}"
+          node_minutes_max: "{{ claude_gate_node_minutes_max | int }}"
+          tofu_user: "{{ claude_gate_tofu_user }}"
+          tofu_role: "{{ claude_gate_tofu_role }}"
+          vm_address: "{{ claude_gate_vm_address | trim }}"
+          pool_paths: "{{ claude_gate_pool_paths }}"
+          root_window_public_key: >-
+            {{ lookup('bitwarden.secrets.lookup', claude_bw.root_window_public_key) | trim
+               if claude_bw.root_window_public_key | default('', true) | length > 0 else '' }}
+
+    - name: The gate
+      ansible.builtin.copy:
+        src: files/claude-gate.py
+        dest: /usr/local/lib/claude-gate.py
+        mode: "0755"
+
+    - name: Its entry points
+      ansible.builtin.copy:
+        dest: "/usr/local/sbin/{{ item.name }}"
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Installed by proxmox-infra (ansible/playbooks/claude-gate.yml).
+          exec /usr/local/lib/claude-gate.py {{ item.role }} "$@"
+      loop:
+        - {name: claude-gate, role: gate}
+        - {name: claude-guest, role: guest}
+        - {name: claude-window, role: window}
+        - {name: claude-root-gate, role: root}
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Sudo rules (one command each)
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/claude-gate
+        mode: "0440"
+        content: |
+          # Installed by proxmox-infra (ansible/playbooks/claude-gate.yml).
+          # The VM's account may run only the guest helper as root, and the
+          # unlock account only the window helper. Both check their arguments.
+          Defaults:claude, claude-unlock !requiretty, env_reset
+          # The window helper reads "on 60 node" and the like from here.
+          Defaults:claude-unlock env_keep += "SSH_ORIGINAL_COMMAND"
+          claude ALL=(root) NOPASSWD: /usr/local/sbin/claude-guest
+          claude-unlock ALL=(root) NOPASSWD: /usr/local/sbin/claude-window
+        validate: visudo -cf %s
+
+    # Memory only: a reboot locks everything.
+    - name: Window state lives in /run
+      ansible.builtin.copy:
+        dest: /etc/tmpfiles.d/claude-gate.conf
+        mode: "0644"
+        content: |
+          # Installed by proxmox-infra (ansible/playbooks/claude-gate.yml).
+          d /run/claude-gate 0755 root root -
+          d /run/claude-gate/keys 0755 root root -
+      register: claude_tmpfiles
+
+    - name: Create it now
+      ansible.builtin.command: systemd-tmpfiles --create /etc/tmpfiles.d/claude-gate.conf
+      when: claude_tmpfiles is changed and not ansible_check_mode
+      changed_when: true
+
+    # sshd also reads a key file per user from /run/claude-gate/keys, where a
+    # node-level window puts the VM's root key entry, with its expiry-time.
+    - name: Sshd reads the window's key file too
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/10-claude-gate.conf
+        mode: "0644"
+        content: |
+          # Managed by proxmox-infra (ansible/playbooks/claude-gate.yml)
+          AuthorizedKeysFile .ssh/authorized_keys /run/claude-gate/keys/%u
+        validate: sshd -t -f %s
+      notify: Restart sshd
+
+    - name: Windows close on time (also checked on every command)
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - name: claude-window-expire.service
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/claude-gate.yml).
+            [Unit]
+            Description=Close an expired Claude admin window
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/claude-window expire
+        - name: claude-window-expire.timer
+          content: |
+            # Installed by proxmox-infra (ansible/playbooks/claude-gate.yml).
+            [Unit]
+            Description=Close expired Claude admin windows every minute
+
+            [Timer]
+            OnCalendar=minutely
+            AccuracySec=10s
+
+            [Install]
+            WantedBy=timers.target
+      loop_control:
+        label: "{{ item.name }}"
+      register: claude_units
+
+    - name: The expiry timer is on
+      ansible.builtin.systemd_service:
+        name: claude-window-expire.timer
+        state: started
+        enabled: true
+        daemon_reload: "{{ claude_units is changed }}"
+      when: not ansible_check_mode
+
+    # --- Keys -----------------------------------------------------------------
+
+    - name: Key folders
+      ansible.builtin.file:
+        path: "/var/lib/{{ item }}/.ssh"
+        state: directory
+        owner: "{{ item }}"
+        group: "{{ item }}"
+        mode: "0700"
+      loop: [claude, claude-unlock]
+
+    - name: The VM's key (every command through the gate)
+      ansible.builtin.copy:
+        dest: /var/lib/claude/.ssh/authorized_keys
+        owner: claude
+        group: claude
+        mode: "0600"
+        content: |
+          # Managed by proxmox-infra (ansible/playbooks/claude-gate.yml)
+          {% if claude_node_key | length > 0 %}
+          restrict,pty,{% if claude_gate_vm_address | trim | length > 0 %}from="{{ claude_gate_vm_address | trim }}",{% endif %}command="/usr/local/sbin/claude-gate" {{ claude_node_key }}
+          {% endif %}
+      vars:
+        claude_node_key: >-
+          {{ lookup('bitwarden.secrets.lookup', claude_bw.node_public_key) | trim
+             if claude_bw.node_public_key | default('', true) | length > 0 else '' }}
+
+    # One line per device in claude/unlock-keys: "<name> <public key>",
+    # e.g. "phone ssh-ed25519 AAAA...". Each can only open, close or check.
+    - name: Your devices' unlock keys
+      ansible.builtin.copy:
+        dest: /var/lib/claude-unlock/.ssh/authorized_keys
+        owner: claude-unlock
+        group: claude-unlock
+        mode: "0600"
+        content: |
+          # Managed by proxmox-infra (ansible/playbooks/claude-gate.yml)
+          {% for line in claude_unlock_lines if line | trim | length > 0 and not line.startswith('#') %}
+          {% set parts = line.split(None, 1) %}
+          restrict,command="sudo -n /usr/local/sbin/claude-window --device {{ parts[0] | regex_replace('[^A-Za-z0-9_.-]', '') }}" {{ parts[1] | trim }}
+          {% endfor %}
+      vars:
+        claude_unlock_lines: >-
+          {{ (lookup('bitwarden.secrets.lookup', claude_bw.unlock_keys)
+              if claude_bw.unlock_keys | default('', true) | length > 0 else '').splitlines() }}
+
+    # --- What a window hands out ----------------------------------------------
+    # Root-only on the node's own disk, given to the VM only while a window
+    # is open. The Proxmox token isn't stored: each window makes its own.
+    - name: Secrets a window releases
+      ansible.builtin.copy:
+        dest: "/etc/claude-gate/secrets/{{ item.name }}"
+        mode: "0600"
+        content: "{{ lookup('bitwarden.secrets.lookup', item.id) }}"
+      loop:
+        - {name: state-passphrase, id: "{{ claude_bw.state_passphrase | default('', true) }}"}
+        - {name: bws-access-token, id: "{{ claude_bw.window_bws_token | default('', true) }}"}
+        - {name: drive-backup-token, id: "{{ claude_bw.window_drive_backup_token | default('', true) }}"}
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.id | length > 0
+      no_log: true
+
+    - name: How to check on it
+      ansible.builtin.debug:
+        msg: >-
+          Gate installed. Logs: journalctl -t claude-gate. Window: sudo -u
+          claude-unlock ... or `claude-window status` as root.
