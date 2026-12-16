@@ -4,10 +4,9 @@
 # install; ansible/inventory/hosts.yml has it as pve_lan). The guests sit on
 # VLANs (guest_vlans below) and get their addresses from UniFi by DHCP:
 # reserve each guest's MAC there (scripts/hosts.sh lists them).
-
-# The guests' gateway: the router on their VLAN. AdGuard also sends
-# home.arpa and reverse lookups here.
-lan_gateway: 192.168.50.1
+#
+# The addresses and MACs are home-specific, so they live in home.yml next to
+# this file (git-ignored; home.yml.example shows the shape).
 
 # VLAN tag on each guest's network card (the node's bridge is VLAN-aware).
 # UniFi decides what each VLAN is; a guest not listed here is untagged.
@@ -19,10 +18,3 @@ guest_vlans:
   fedora: 50
   claude-admin: 50
   haos: 20
-
-# Your trusted networks: the only ones allowed to use the file shares (and,
-# once the Proxmox firewall is on, its web UI and the guests' LAN ports).
-# UniFi decides who can reach the server network at all; this is the
-# server's own second check. Never put Tailscale ranges here.
-home_lan_cidrs:
-  - 192.168.10.0/24

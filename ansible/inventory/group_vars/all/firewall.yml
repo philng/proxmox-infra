@@ -2,8 +2,8 @@
 # also filters the node itself, so read the doc first.
 proxmox_firewall_enabled: false
 
-# Your trusted networks live in lan.yml (home_lan_cidrs).
-# Router / DNS the guests may still talk to (lan.yml).
+# Your trusted networks live in home.yml (home_lan_cidrs, git-ignored).
+# Router / DNS the guests may still talk to (home.yml).
 home_lan_gateway: "{{ lan_gateway }}"
 
 # Per-guest inbound ports (from the home LAN only) and extra LAN hosts each
@@ -33,8 +33,8 @@ guest_firewall:
   haos:
     vmid: 110
     in: ["tcp/80", "tcp/8123"] # 80: new installs (HA 2026.12+); 8123: older ones
-    # Lutron bridge (set its real IP). Ports: 23, 8081, 8083.
-    out: ["192.168.1.50"]
+    # The Lutron bridge (ports 23, 8081, 8083): haos_lan_peers in home.yml.
+    out: "{{ haos_lan_peers | default([]) }}"
   # The Claude admin VM: SSH in from the home LAN (your login), and out only
   # to the node's SSH (the gate) besides the internet.
   claude-admin:

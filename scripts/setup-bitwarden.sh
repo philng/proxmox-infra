@@ -34,6 +34,9 @@
 #   - adds containers the repo defines (e.g. tandoor) to your hosts.yml
 #   - asks for the USDA FoodData Central key for Tandoor (Enter skips)
 #   - asks for your Speediance email and password for speediance-mcp (Enter skips)
+#   - restores ansible/inventory/group_vars/all/home.yml (your addresses and
+#     the guests' MACs, git-ignored) from Bitwarden, or once from the repo's
+#     history, and keeps Bitwarden's copy (home/settings) up to date
 #   - starts the lists of devices that may reach the hardened node with this
 #     computer's tailnet name (TF_VAR_tailscale_pve_ssh_devices and
 #     TF_VAR_tailscale_pve_web_devices, docs/TAILSCALE.md)
@@ -263,7 +266,7 @@ if [[ -z "$endpoint" || "$endpoint" == *tail0000* ]]; then
   ask_can_prompt || ask_stop "the Proxmox node's address" \
     "Re-run with --node <LAN IP or Tailscale name>${default:+ (e.g. --node $default)}."
   while :; do
-    read -r -p "Node address: LAN IP, or its Tailscale name once joined [${default:-e.g. 192.168.1.200}]: " host </dev/tty # ask-guarded
+    read -r -p "Node address: LAN IP, or its Tailscale name once joined [${default:-e.g. 192.0.2.10}]: " host </dev/tty # ask-guarded
     host=${host:-$default}
     host=$(endpoint_host "$host") # accept a pasted URL too
     node_ok "$host" && break
@@ -424,6 +427,31 @@ put() { # key value note; never overwrites (bws-kit ensure)
   SETUP_VALUE="$2" bws-kit ensure "$1" --value-env SETUP_VALUE -p "$project_id" --note "$3" >/dev/null
   echo "    Stored $1"
 }
+
+# --- Your addresses and MACs (home.yml, git-ignored) -------------------------
+# Restored from Bitwarden (home/settings) when missing, or rebuilt once from
+# the repo's history (they used to be in git). Then Bitwarden's copy is kept
+# in line with the file, so a rebuild gets it back.
+home_file="$repo/ansible/inventory/group_vars/all/home.yml"
+if [[ ! -f "$home_file" ]]; then
+  if has home/settings; then
+    bws-kit get home/settings -p "$project_id" >"$home_file"
+    step "Restored home.yml (addresses, MACs) from Bitwarden"
+  elif python3 -I "$repo/scripts/lib/home-from-history.py" "$repo" >"$home_file.tmp" 2>/dev/null; then
+    mv "$home_file.tmp" "$home_file"
+    step "Rebuilt home.yml (addresses, MACs) from the repo's history"
+  else
+    rm -f "$home_file.tmp"
+    cp "$home_file.example" "$home_file"
+    step "home.yml started from the example"
+    echo "    Put your gateway, trusted network and the guests' MACs in"
+    echo "    ansible/inventory/group_vars/all/home.yml (scripts/hosts.sh lists the MACs)."
+  fi
+fi
+if [[ "$(bws-kit get home/settings -p "$project_id" 2>/dev/null || true)" != "$(cat "$home_file")" ]]; then
+  bws-kit put home/settings --stdin -p "$project_id" <"$home_file" >/dev/null
+  step "Saved home.yml to Bitwarden (home/settings)"
+fi
 
 # --- 3. State passphrase ---------------------------------------------------
 if has tofu/state-passphrase; then

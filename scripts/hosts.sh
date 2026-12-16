@@ -14,7 +14,7 @@
 # shows real changes):
 #   {"domain": "home.arpa",
 #    "hosts": [{"name": "fileserver", "fqdn": "fileserver.home.arpa",
-#               "ip": "192.168.1.20", "mac": "BC:24:11:00:00:01",
+#               "ip": "192.0.2.20", "mac": "BC:24:11:00:00:01",
 #               "kind": "lxc", "vmid": 100, "ip_source": "static"}, ...]}
 # kind: node | lxc | vm. ip_source: static (set in Proxmox), dhcp (what the
 # running guest has now; reserve it in UniFi to keep it), agent (VM guest

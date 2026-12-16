@@ -3,7 +3,7 @@
 # hosts, and app-config.yml refuses to push a config that names anything
 # else (a wildcard, a Tailscale 100.x address, or no restriction at all).
 # The tailnet policy (tofu/tailscale.tf) also blocks SMB.
-# By default: your trusted networks (group_vars/all/lan.yml).
+# By default: your trusted networks (group_vars/all/home.yml).
 fileserver_allowed_clients: "{{ home_lan_cidrs }}"
 
 # true also allows the IPv6 prefixes on the fileserver's own interface (read

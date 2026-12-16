@@ -26,7 +26,15 @@ done
 inv=$(mktemp inventory/.check-hosts.XXXXXX)
 mv "$inv" "$inv.yml"
 inv="$inv.yml"
-trap 'rm -f "$inv"' EXIT
+# home.yml (your addresses, git-ignored) from the example when it's missing.
+home=inventory/group_vars/all/home.yml
+made_home=0
+[[ -f "$home" ]] || { cp "$home.example" "$home"; made_home=1; }
+cleanup() {
+  rm -f "$inv"
+  if ((made_home)); then rm -f "$home"; fi
+}
+trap cleanup EXIT
 # Turn on hosts the example leaves commented out (e.g. `# fedora: {}`).
 sed -E 's/^([[:space:]]*)# ([a-z0-9_-]+: \{\})[[:space:]]*$/\1\2/' inventory/hosts.yml.example >"$inv"
 

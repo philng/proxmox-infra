@@ -29,7 +29,7 @@ git diff ansible/files/apps
 ## File sharing for your trusted network only
 
 Shares are only for your trusted network (`home_lan_cidrs` in
-`group_vars/all/lan.yml`). `app-config.yml` refuses to push an `smb.conf`
+`group_vars/all/home.yml`). `app-config.yml` refuses to push an `smb.conf`
 without `hosts allow`, or one that allows anything outside
 `fileserver_allowed_clients` (`ansible/inventory/host_vars/fileserver/network.yml`).
 

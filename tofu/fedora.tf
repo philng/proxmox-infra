@@ -87,7 +87,7 @@ resource "proxmox_virtual_environment_vm" "fedora" {
     datastore_id = var.vm_datastore
     interface    = "ide2"
 
-    # UniFi hands out the address (reserve fedora_mac there).
+    # UniFi hands out the address (reserve guest_macs.fedora there).
     ip_config {
       ipv4 {
         address = "dhcp"
@@ -106,7 +106,7 @@ resource "proxmox_virtual_environment_vm" "fedora" {
   network_device {
     bridge      = var.vm_bridge
     model       = "virtio"
-    mac_address = local.fedora.fedora_mac
+    mac_address = local.guest_macs["fedora"]
     vlan_id     = lookup(local.guest_vlans, "fedora", null)
     firewall    = true # lets the Proxmox firewall filter this NIC (docs/NETWORK.md)
   }

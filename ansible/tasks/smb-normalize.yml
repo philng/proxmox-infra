@@ -18,7 +18,7 @@
       | list | length == 0
     fail_msg: >-
       fileserver_allowed_clients / home_lan_cidrs name a Tailscale range. File sharing
-      is LAN-only; remove it from group_vars/all/lan.yml.
+      is LAN-only; remove it with scripts/home-set.sh home_lan_cidrs.
     quiet: true
 
 - name: Read the fileserver's LAN IPv6 prefixes

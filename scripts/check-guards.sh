@@ -6,6 +6,9 @@
 #   4. Scripts never change ZFS (no snapshots, destroys, ...).
 #   5. No guest storage in tofu or Ansible names a ZFS storage (guest disks
 #      and rootfs go on the local drives, e.g. local-lvm).
+#   6. Nothing home-specific in git: no MACs, LAN or Tailscale addresses, or
+#      tailnet names (they go in home.yml, .env or Bitwarden). Examples use
+#      documentation addresses (192.0.2.x) and BC:24:11:00:00:xx.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -59,6 +62,19 @@ zfs_store=$( { grep -nEi '(datastore_id|default)[[:space:]]*=[[:space:]]*"[^"]*z
 if [[ -n "$zfs_store" ]]; then
   echo "BLOCKED: guest storage must be on the local drives, not ZFS:" >&2
   while IFS= read -r l; do echo "  - $l" >&2; done <<<"$zfs_store"
+  fail=1
+fi
+
+# 6. Home-specific details stay out of git (written as if it were public).
+#    The app configs pulled from the guests (ansible/files/apps) still carry
+#    LAN addresses: they need templating first, so they're skipped for now.
+home_re='([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|\b(192\.168|10)\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b|\btail[0-9a-z]+\.ts\.net'
+leaks=$(git ls-files -z 2>/dev/null | grep -zv -e '^ansible/files/apps/' -e '^scripts/check-guards.sh$' \
+  | xargs -0 grep -nIE "$home_re" 2>/dev/null \
+  | grep -vE 'BC:24:11:00:00:[0-9A-F]{2}|tail(0000|1234)\.ts\.net' || true)
+if [[ -n "$leaks" ]]; then
+  echo "BLOCKED: home-specific details in git (put them in home.yml, .env or Bitwarden):" >&2
+  while IFS= read -r l; do echo "  - ${l:0:160}" >&2; done <<<"$leaks"
   fail=1
 fi
 
