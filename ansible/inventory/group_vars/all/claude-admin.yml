@@ -1,0 +1,30 @@
+# The Claude admin VM (docs/CLAUDE-ADMIN.md). Single source of truth:
+# tofu/claude-admin.tf reads this file too, and so do playbooks/vm-media.yml
+# (its Debian image) and playbooks/claude-admin.yml (everything inside).
+#
+# Off until TF_VAR_claude_admin_enabled is true in .env
+# (scripts/claude-admin-setup.sh asks and sets it).
+
+claude_admin_vm_id: 190
+# The VM's name in Proxmox and its hostname. It is not on the tailnet.
+claude_admin_hostname: claude-admin
+claude_admin_cores: 2
+claude_admin_memory_mb: 4096 # Claude Code asks for 4 GB
+claude_admin_disk_gb: 32
+
+# Debian 13 cloud image for the first boot (plain cloud-init, no installer).
+# Checked against Debian's SHA512SUMS, stored on the node's `local` storage.
+claude_admin_image_url: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+claude_admin_image_sums: https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS
+claude_admin_image_storage: local
+claude_admin_image_dir: /var/lib/vz/template/iso
+claude_admin_image: debian-13-genericcloud-amd64.img
+
+# Inside the VM: the account Claude Code runs as (no sudo, no password) and
+# its clone of this repo, which it can read but not push (a read-only
+# deploy key).
+claude_admin_user: claude
+claude_admin_dir: /home/claude/proxmox-infra
+claude_admin_repo: git@github.com:philng/proxmox-infra.git
+claude_admin_branch: main
+claude_admin_rc_name: Proxmox admin

@@ -284,6 +284,10 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    for each guest's MAC (`scripts/hosts.sh` lists them) with its name, so
    `fedora-coreos.home.arpa` and the rest resolve, and each network's
    DHCP DNS pointed at AdGuard ([docs/NETWORK.md](docs/NETWORK.md#networks-unifi-decides-the-server-follows)).
+12. Claude admin VM, if you use it: the `proxmox-infra-claude` machine
+   account and its token in the Bitwarden web app, Claude Code's sign-in,
+   and your phone's two Shortcuts; `scripts/claude-admin-setup.sh` does the
+   rest ([docs/CLAUDE-ADMIN.md](docs/CLAUDE-ADMIN.md#setting-it-up)).
 
 **Then, in order**
 ```sh

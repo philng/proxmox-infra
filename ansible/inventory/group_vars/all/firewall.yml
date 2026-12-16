@@ -35,3 +35,9 @@ guest_firewall:
     in: ["tcp/80", "tcp/8123"] # 80: new installs (HA 2026.12+); 8123: older ones
     # Lutron bridge (set its real IP). Ports: 23, 8081, 8083.
     out: ["192.168.1.50"]
+  # The Claude admin VM: SSH in from the home LAN (your login), and out only
+  # to the node's SSH (the gate) besides the internet.
+  claude-admin:
+    vmid: "{{ claude_admin_vm_id }}"
+    in: ["tcp/22"]
+    out: ["{{ pve_lan }}"]

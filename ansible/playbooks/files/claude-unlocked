@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Runs a command with what the current unlock window hands out, on the
+# Claude admin VM (docs/CLAUDE-ADMIN.md). Installed by
+# ansible/playbooks/claude-admin.yml. Nothing is written to disk: the
+# secrets live in this process's environment and die with it.
+#
+#   claude-unlocked status            # is a window open, which level, minutes left
+#   claude-unlocked <command> [args]  # e.g. scripts/dry-run.sh, ansible-playbook ...
+#
+# Locked, it stops at once and says to tap "Unlock Claude".
+set -euo pipefail
+
+gate() { ssh -o BatchMode=yes -o ConnectTimeout=10 node "$@"; }
+
+if [[ "${1:-}" == status || $# -eq 0 ]]; then
+  gate status
+  exit 0
+fi
+
+if ! json=$(gate secrets 2>/dev/null); then
+  echo "LOCKED: no unlock window is open. Ask Philip to tap \"Unlock Claude\" (or run scripts/claude-unlock.sh on his Mac), then try again." >&2
+  exit 4
+fi
+level=$(gate status | jq -r '.level // "guests"')
+
+get() { jq -r --arg k "$1" '.[$k] // empty' <<<"$json"; }
+export BWS_ACCESS_TOKEN BW_ACCESS_TOKEN TF_VAR_state_passphrase TF_VAR_proxmox_api_token DRIVE_BACKUP_TOKEN
+BWS_ACCESS_TOKEN=$(get bws-access-token)
+BW_ACCESS_TOKEN=$BWS_ACCESS_TOKEN
+TF_VAR_state_passphrase=$(get state-passphrase)
+TF_VAR_proxmox_api_token=$(get proxmox-api-token)
+DRIVE_BACKUP_TOKEN=$(get drive-backup-token)
+# Read by the VM-only inventory files (host_vars/pve, group_vars/lxc):
+# root on the node only in a node window, the gate otherwise.
+export CLAUDE_WINDOW_LEVEL=$level
+unset json
+
+until=$(gate status | jq -r '.minutes_left // empty')
+echo "[claude-unlocked] $level window open${until:+, $until min left}: $*" >&2
+exec "$@"

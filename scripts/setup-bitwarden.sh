@@ -29,7 +29,8 @@
 #   - offers to copy logins and recovery keys into your vault when they changed
 #   - asks once whether to create the Home Assistant OS and Fedora VMs, saves
 #     the answers to .env (TF_VAR_haos_enabled, TF_VAR_fedora_enabled) and
-#     turns fedora on or off in ansible/inventory/hosts.yml to match
+#     turns fedora (and claude-admin, TF_VAR_claude_admin_enabled) on or off
+#     in ansible/inventory/hosts.yml to match
 #   - adds containers the repo defines (e.g. tandoor) to your hosts.yml
 #   - asks for the USDA FoodData Central key for Tandoor (Enter skips)
 #   - asks for your Speediance email and password for speediance-mcp (Enter skips)
@@ -290,48 +291,58 @@ if [[ -z "$(env_get TF_VAR_haos_enabled)" || -z "$(env_get TF_VAR_fedora_enabled
 fi
 inv_file="$repo/ansible/inventory/hosts.yml"
 [[ -f "$inv_file" ]] || cp "$repo/ansible/inventory/hosts.yml.example" "$inv_file"
-inv_msg=$(python3 -I - "$inv_file" "$(env_get TF_VAR_fedora_enabled)" <<'PY'
+inv_msg=$(python3 -I - "$inv_file" \
+  "fedora=$(env_get TF_VAR_fedora_enabled)" "claude-admin=$(env_get TF_VAR_claude_admin_enabled)" <<'PY'
 import re, sys
-path, enabled = sys.argv[1], sys.argv[2] == "true"
+path = sys.argv[1]
 lines = open(path).read().splitlines()
-active = re.compile(r"^ {12}fedora:")
-out, i, changed = [], 0, False
-while i < len(lines):
-    line = lines[i]
-    if active.match(line):
-        # An active entry, maybe with its own settings below it.
-        j = i + 1
-        while j < len(lines) and re.match(r"^ {14}\S", lines[j]):
-            j += 1
-        if enabled:
-            out.append("            fedora: {}")
-            changed |= lines[i:j] != ["            fedora: {}"]
-        else:
-            out.append("            # fedora: {}  (off: TF_VAR_fedora_enabled isn't true)")
-            changed = True
-        i = j
-        continue
-    if enabled and re.match(r"^ {12}#\s*fedora:", line):
-        # An older commented-out entry and its commented settings: dropped.
-        i += 1
-        while i < len(lines) and re.match(r"^ {12}#\s+ansible_host:", lines[i]):
+msgs = []
+for arg in sys.argv[2:]:
+    name, value = arg.split("=", 1)
+    enabled = value == "true"
+    var = "TF_VAR_" + name.replace("-", "_") + "_enabled"
+    entry = f"            {name}: {{}}"
+    active = re.compile(rf"^ {{12}}{re.escape(name)}:")
+    out, i, changed = [], 0, False
+    while i < len(lines):
+        line = lines[i]
+        if active.match(line):
+            # An active entry, maybe with its own settings below it.
+            j = i + 1
+            while j < len(lines) and re.match(r"^ {14}\S", lines[j]):
+                j += 1
+            if enabled:
+                out.append(entry)
+                changed |= lines[i:j] != [entry]
+            else:
+                out.append(f"            # {name}: {{}}  (off: {var} isn't true)")
+                changed = True
+            i = j
+            continue
+        if enabled and re.match(rf"^ {{12}}#\s*{re.escape(name)}:", line):
+            # An older commented-out entry and its commented settings: dropped.
             i += 1
-        changed = True
-        continue
-    out.append(line)
-    i += 1
-if enabled and not any(active.match(l) for l in out):
-    for k, l in enumerate(out):
-        if re.match(r"^ {8}vms:\s*$", l) and k + 1 < len(out) and re.match(r"^ {10}hosts:\s*$", out[k + 1]):
-            out.insert(k + 2, "            fedora: {}")
+            while i < len(lines) and re.match(r"^ {12}#\s+ansible_host:", lines[i]):
+                i += 1
             changed = True
-            break
-    else:
-        print("WARN: couldn't find the vms group in hosts.yml; add 'fedora: {}' under vms > hosts.")
-        sys.exit(0)
-if changed:
-    open(path, "w").write("\n".join(out) + "\n")
-    print("fedora is " + ("on" if enabled else "off") + " in ansible/inventory/hosts.yml")
+            continue
+        out.append(line)
+        i += 1
+    if enabled and not any(active.match(l) for l in out):
+        for k, l in enumerate(out):
+            if re.match(r"^ {8}vms:\s*$", l) and k + 1 < len(out) and re.match(r"^ {10}hosts:\s*$", out[k + 1]):
+                out.insert(k + 2, entry)
+                changed = True
+                break
+        else:
+            print(f"WARN: couldn't find the vms group in hosts.yml; add '{name}: {{}}' under vms > hosts.")
+            continue
+    if changed:
+        lines = out
+        msgs.append(name + " is " + ("on" if enabled else "off"))
+if msgs:
+    open(path, "w").write("\n".join(lines) + "\n")
+    print(", ".join(msgs) + " in ansible/inventory/hosts.yml")
 PY
 )
 [[ -n "$inv_msg" ]] && step "$inv_msg"

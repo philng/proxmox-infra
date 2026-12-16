@@ -41,3 +41,7 @@ all:
             # host_vars/fedora). Its apps come from machine-setup
             # (playbooks/fedora.yml).
             # fedora: {}
+            # The Claude admin VM (docs/CLAUDE-ADMIN.md). scripts/setup-bitwarden.sh
+            # turns this on in your hosts.yml when TF_VAR_claude_admin_enabled
+            # is true (its address and login are in host_vars/claude-admin).
+            # claude-admin: {}

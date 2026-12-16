@@ -32,6 +32,9 @@
           IN ACCEPT -source {{ home_lan_cidrs | join(',') }} -p tcp -dport 22 # SSH fallback
           IN ACCEPT -source {{ home_lan_cidrs | join(',') }} -p tcp -dport 8006 # web UI
           IN ACCEPT -source {{ home_lan_cidrs | join(',') }} -p tcp -dport 3128 # SPICE proxy
+          {% if claude_gate_vm_address | default('') | trim | length > 0 %}
+          IN ACCEPT -source {{ claude_gate_vm_address | trim }} -p tcp -dport 22 # Claude admin VM, to the gate only
+          {% endif %}
 
     - name: Guest rules
       ansible.builtin.copy: # noqa: risky-file-permissions

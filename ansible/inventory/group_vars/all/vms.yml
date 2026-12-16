@@ -12,3 +12,7 @@ fedora_vm_enabled: >-
   {{ ((vm_env_text | regex_search('^TF_VAR_fedora_enabled="?(true|false)', '\1', multiline=True) | default([''], true) | first)
       or lookup('ansible.builtin.env', 'TF_VAR_fedora_enabled')
       or 'false') | bool }}
+claude_admin_vm_enabled: >-
+  {{ ((vm_env_text | regex_search('^TF_VAR_claude_admin_enabled="?(true|false)', '\1', multiline=True) | default([''], true) | first)
+      or lookup('ansible.builtin.env', 'TF_VAR_claude_admin_enabled')
+      or 'false') | bool }}
