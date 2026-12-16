@@ -1,7 +1,8 @@
 # Coaching memory to import (git-ignored)
 
-Put `coaching-import.json` here and run `playbooks/workout.yml` (or
-`scripts/workout-setup.sh`): it imports the facts, ★/⊘ marks and
-preferences into speediance-mcp on the workout container. Facts already
-there are skipped, so running it again adds nothing. The file is personal,
-so `*.json` here is git-ignored. Format: `ansible/playbooks/files/speediance-import.py`.
+Normally not needed: `scripts/workout-setup.sh` stores the coaching memory
+(the GM Manager export) in Bitwarden as `speediance/coaching-import`, and
+`playbooks/workout.yml` imports it from there. Only when Bitwarden has none
+does the playbook read `coaching-import.json` from this folder. The file is
+personal, so `*.json` here is git-ignored. Format:
+`ansible/playbooks/files/speediance-import.py`.

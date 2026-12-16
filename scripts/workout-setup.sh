@@ -6,10 +6,16 @@
 #
 #   scripts/workout-setup.sh            # everything, asking before each change
 #   scripts/workout-setup.sh --yes      # don't ask (you've already said yes)
+#   scripts/workout-setup.sh --import FILE   # coaching memory to import (JSON)
 #
 # Steps:
 #   1. Bitwarden: asks for your Speediance email and password if they aren't
-#      there yet (scripts/setup-bitwarden.sh, which skips what it has).
+#      there yet (scripts/setup-bitwarden.sh, which skips what it has), and
+#      stores the coaching memory to import (the GM Manager export) as
+#      speediance/coaching-import. It finds that file itself: --import FILE,
+#      else coaching-import.json in ansible/files/apps/workout/ or your
+#      Downloads folder (the newest one). Once it's in Bitwarden the file
+#      isn't needed any more, even to rebuild.
 #   2. tofu: creates CT 103 on local-lvm (scripts/apply.sh: checked plan,
 #      asks before applying). Also refreshes the Bitwarden IDs Ansible reads.
 #   3. Ansible, each previewed with --check first: the container basics
@@ -32,12 +38,15 @@ vmid=${WORKOUT_VMID:-103}
 user=coach
 dir=/home/coach/workout
 yes=0
-for a in "$@"; do
-  case $a in
+import_file=
+while (($#)); do
+  case $1 in
     --yes | -y) yes=1 ;;
-    -h | --help) sed -n '2,27p' "$0"; exit 0 ;;
-    *) echo "usage: $0 [--yes]" >&2; exit 2 ;;
+    --import) import_file=${2:?--import needs a file}; shift ;;
+    -h | --help) sed -n '2,34p' "$0"; exit 0 ;;
+    *) echo "usage: $0 [--yes] [--import FILE]" >&2; exit 2 ;;
   esac
+  shift
 done
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -64,11 +73,18 @@ as_coach() { printf 'runuser -u %s -- sh -c %q' "$user" "cd $dir && $*"; }
 
 ids="$repo/ansible/inventory/group_vars/all/bitwarden_ids.yml"
 has_speediance_ids() {
-  [[ -f "$ids" ]] && python3 -I - "$ids" <<'PY'
+  [[ -f "$ids" ]] && python3 -I - "$ids" "${want_ids[@]}" <<'PY'
 import re, sys
 text = open(sys.argv[1]).read()
-block = re.search(r"(?ms)^  speediance:\n((?:    .*\n?)*)", text)
-ok = block and all(re.search(rf"(?m)^    {k}: [0-9a-f-]{{36}}\s*$", block.group(1)) for k in ("email", "password"))
+keys = sys.argv[2:]
+try:
+    import yaml
+    block = (yaml.safe_load(text) or {}).get("bitwarden_ids", {}).get("speediance") or {}
+    ok = all(block.get(k) for k in keys)
+except ImportError:  # no PyYAML: tofu's yamlencode puts each key on its own line
+    m = re.search(r'(?m)^( *)"?speediance"?:\s*\n((?:\1 +.*\n?)*)', text)
+    uuid = r'"?[0-9a-f]{8}-[0-9a-f-]{27}"?'
+    ok = bool(m) and all(re.search(rf'(?m)^ +"?{k}"?: {uuid}\s*$', m.group(2)) for k in keys)
 sys.exit(0 if ok else 1)
 PY
 }
@@ -82,6 +98,42 @@ else
   echo "    scripts/setup-bitwarden.sh asks for them (and skips everything it already has)."
   "$repo/scripts/setup-bitwarden.sh"
 fi
+
+want_ids=(email password)
+keys=$(bws-kit keys -p "$(bws-kit creds get BWS_PROJECT_ID)" 2>/dev/null || true)
+if grep -qxF speediance/coaching-import <<<"$keys"; then
+  echo "    speediance/coaching-import (coaching memory to import) is there."
+else
+  if [[ -z "$import_file" ]]; then
+    newest=
+    for f in "$HOME"/Downloads/coaching-import*.json; do
+      [[ -f "$f" && ( -z "$newest" || "$f" -nt "$newest" ) ]] && newest=$f
+    done
+    for f in "$repo/ansible/files/apps/workout/coaching-import.json" "$newest"; do
+      [[ -n "$f" && -f "$f" ]] && { import_file=$f; break; }
+    done
+  fi
+  if [[ -n "$import_file" ]]; then
+    # Checked and minified first (Bitwarden takes up to 25,000 characters).
+    value=$(python3 -I -c '
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert isinstance(d, dict) and any(k in d for k in ("facts", "marks", "preferences")), "not a coaching-import file"
+print(json.dumps(d, ensure_ascii=False, separators=(",", ":")))' "$import_file") \
+      || { echo "$import_file isn't a coaching-import file (docs/WORKOUT.md)." >&2; exit 1; }
+    ((${#value} <= 25000)) || { echo "$import_file is too big for Bitwarden (${#value} > 25,000 characters)." >&2; exit 1; }
+    SETUP_VALUE="$value" bws-kit ensure speediance/coaching-import --value-env SETUP_VALUE \
+      -p "$(bws-kit creds get BWS_PROJECT_ID)" \
+      --note "Coaching memory for speediance-mcp, imported by playbooks/workout.yml (docs/WORKOUT.md)." >/dev/null
+    unset value
+    echo "    Stored $import_file as speediance/coaching-import. You can delete the file."
+  else
+    echo "    No coaching memory to import (no --import, and no coaching-import.json in"
+    echo "    ansible/files/apps/workout/ or ~/Downloads). Skipping; run this again with it later."
+  fi
+fi
+grep -qxF speediance/coaching-import <<<"$(bws-kit keys -p "$(bws-kit creds get BWS_PROJECT_ID)" 2>/dev/null || true)" \
+  && want_ids+=(coaching_import)
 
 # --- 2. tofu -------------------------------------------------------------------
 step "2/5 The container (CT $vmid) and the Bitwarden IDs"

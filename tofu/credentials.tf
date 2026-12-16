@@ -300,6 +300,8 @@ resource "local_file" "ansible_bitwarden_ids" {
           speediance = {
             email    = lookup(local.bw_secret_ids, "speediance/email", null)
             password = lookup(local.bw_secret_ids, "speediance/password", null)
+            # Coaching memory to import (the GM Manager export), saved by workout-setup.sh.
+            coaching_import = lookup(local.bw_secret_ids, "speediance/coaching-import", null)
           }
 
           samba = {

@@ -26,8 +26,10 @@ speediance_region: Global # or EU
 speediance_device_type: 1 # 1 = Gym Monster, 2 = Gym Pal
 
 # Coaching memory to import (facts, ★/⊘ marks, preferences), e.g. the
-# export from GM Manager. Git-ignored: it's personal. Imported every run;
-# facts already there are skipped, so re-running adds nothing.
+# export from GM Manager. Normally it's speediance/coaching-import in
+# Bitwarden (scripts/workout-setup.sh puts it there); this git-ignored file
+# is only used when Bitwarden has none. Imported every run; facts already
+# there are skipped, so re-running adds nothing.
 workout_import_file: "{{ playbook_dir }}/../files/apps/workout/coaching-import.json"
 
 # Claude Code from Anthropic's signed apt repository. stable is about a week

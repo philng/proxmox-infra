@@ -13,8 +13,9 @@
 #     in Bitwarden, with a client type nothing else uses (no tug of war with
 #     the phone app, the machine or GM Manager). Only when it isn't signed in
 #     yet, or signed in as someone or something else.
-#   - Coaching memory imported from ansible/files/apps/workout/coaching-import.json
-#     when that git-ignored file exists (the GM Manager export).
+#   - Coaching memory imported from speediance/coaching-import in Bitwarden
+#     (the GM Manager export; scripts/workout-setup.sh stores it), or from the
+#     git-ignored ansible/files/apps/workout/coaching-import.json.
 #   - Claude Code from Anthropic's signed apt repository, with speediance-mcp
 #     added as a local (stdio) MCP server. Nothing listens on any port.
 #   - A Remote Control server (systemd service claude-remote-control) so
@@ -248,7 +249,7 @@
 
     # --- Coaching memory import -----------------------------------------------
 
-    - name: Is there coaching memory to import?
+    - name: Is there a coaching memory file to import?
       ansible.builtin.stat:
         path: "{{ workout_import_file }}"
       delegate_to: localhost
@@ -256,15 +257,20 @@
       register: workout_import
 
     - name: Import coaching memory
-      when: workout_import.stat.exists
+      when: workout_bw.coaching_import | default('') | length > 0 or workout_import.stat.exists
       block:
+        # Bitwarden first, so a rebuilt container gets it with no file around.
         - name: Copy the coaching memory over
           ansible.builtin.copy:
-            src: "{{ workout_import_file }}"
+            content: >-
+              {{ lookup('bitwarden.secrets.lookup', workout_bw.coaching_import)
+                 if workout_bw.coaching_import | default('') | length > 0
+                 else lookup('ansible.builtin.file', workout_import_file) }}
             dest: "{{ workout_home }}/.coaching-import.json"
             owner: "{{ workout_user }}"
             group: "{{ workout_user }}"
             mode: "0600"
+          no_log: true
 
         - name: Import script
           ansible.builtin.copy:

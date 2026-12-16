@@ -274,8 +274,8 @@ settings go in through scripts (`scripts/setup-bitwarden.sh`,
    `setup-bitwarden.sh` asks; Claude Code's sign-in and Remote Control's
    first-run questions, which `scripts/workout-setup.sh` walks you through;
    adding the machine to your Workout project in the Claude app; the GM
-   Manager export at `ansible/files/apps/workout/coaching-import.json`
-   (git-ignored) ([docs/WORKOUT.md](docs/WORKOUT.md#manual-steps-cant-be-scripted)).
+   Manager export, which the script stores in Bitwarden from your Downloads
+   folder ([docs/WORKOUT.md](docs/WORKOUT.md#manual-steps-cant-be-scripted)).
 10. Drive backups: `scripts/drive-backup-setup.sh` on your computer once
    (Google sign-in in a browser), with the same token as `.env`
    ([docs/BACKUPS.md](docs/BACKUPS.md)).

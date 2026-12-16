@@ -35,9 +35,12 @@ step checks first and skips what's done, and it previews each playbook
 scripts/workout-setup.sh
 ```
 
-1. **Speediance sign-in into Bitwarden.** If `speediance/email` or
-   `speediance/password` is missing, it runs `scripts/setup-bitwarden.sh`,
-   which asks only for what's missing.
+1. **Speediance sign-in and coaching memory into Bitwarden.** If
+   `speediance/email` or `speediance/password` is missing, it runs
+   `scripts/setup-bitwarden.sh`, which asks only for what's missing. If
+   `speediance/coaching-import` is missing, it finds `coaching-import.json`
+   on its own (`--import FILE`, else `ansible/files/apps/workout/`, else the
+   newest one in `~/Downloads`), checks it and stores it there.
 2. **The container.** `scripts/apply.sh` (the checked plan, then asks).
    This also refreshes the Bitwarden IDs Ansible reads.
 3. **Inside the container.** `lxc-guests`, `users`, `tailscale` (limited to
@@ -73,10 +76,12 @@ VIA_LAN=1 ansible-playbook playbooks/workout.yml --diff
 
 GM Manager's coaching notes and exercise notes were exported on
 2026-12-16 into `coaching-import.json` (in the project's files, not in
-git). Put it at `ansible/files/apps/workout/coaching-import.json`
-(git-ignored) and `workout.yml` imports it on every run. Facts that are
-already there come back as duplicates and aren't saved again, so re-running
-adds nothing.
+git). Download it; `scripts/workout-setup.sh` picks it up from `~/Downloads`
+and stores it in Bitwarden as `speediance/coaching-import`, and from then on
+`workout.yml` imports it from there on every run, rebuilds included, so the
+file can go. Facts that are already there come back as duplicates and aren't
+saved again, so re-running adds nothing. (Without Bitwarden, the playbook
+also reads the git-ignored `ansible/files/apps/workout/coaching-import.json`.)
 
 What's in it, and how it maps:
 
@@ -87,9 +92,9 @@ What's in it, and how it maps:
 | ★/⊘ marks | None were set |
 | Structured preferences | Only a detected age band, which speediance-mcp doesn't use |
 
-The file's format (facts, marks, preferences) is in
-`ansible/playbooks/files/speediance-import.py`. You can add to it and run
-the playbook again.
+The format (facts, marks, preferences) is in
+`ansible/playbooks/files/speediance-import.py`. New coaching facts normally
+come from talking to the coach; the import is for moving over.
 
 ### One login per client type
 
@@ -175,8 +180,10 @@ systemctl start claude-remote-control
    `workout-setup.sh` runs it for you.
 2. The first Remote Control run's two questions (trust the folder, turn
    Remote Control on). `workout-setup.sh` runs it for you.
-3. Adding the machine to the Workout project, in the Claude app.
-4. Disconnecting GM Manager in claude.ai, once you're happy.
+3. Downloading `coaching-import.json` once (the setup script takes it from
+   there into Bitwarden).
+4. Adding the machine to the Workout project, in the Claude app.
+5. Disconnecting GM Manager in claude.ai, once you're happy.
 
 ## Troubleshooting
 
