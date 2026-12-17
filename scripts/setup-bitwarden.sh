@@ -37,6 +37,8 @@
 #   - restores ansible/inventory/group_vars/all/home.yml (your addresses and
 #     the guests' MACs, git-ignored) from Bitwarden, or once from the repo's
 #     history, and keeps Bitwarden's copy (home/settings) up to date
+#   - where unifi-infra is set up too, runs scripts/share-bitwarden-token.sh:
+#     one machine account (proxmox-infra) for both repos
 #   - starts the lists of devices that may reach the hardened node with this
 #     computer's tailnet name (TF_VAR_tailscale_pve_ssh_devices and
 #     TF_VAR_tailscale_pve_web_devices, docs/TAILSCALE.md)
@@ -663,6 +665,12 @@ ts speediance/password "Speediance account password" \
 if [[ -d "$repo/.bw-cli" ]]; then
   rm -rf -- "$repo/.bw-cli"
   step "Removed the unused .bw-cli/ folder"
+fi
+
+# --- One machine account for this repo and unifi-infra ------------------------
+# Only on a computer where unifi-infra is set up (its bws-kit login is saved).
+if [[ -n "$(env -u BWS_ACCESS_TOKEN -u BWS_KIT_ENV_FILE BWS_KIT_SERVICE=unifi-infra bws-kit creds get BWS_ACCESS_TOKEN)" ]]; then
+  "$repo/scripts/share-bitwarden-token.sh"
 fi
 
 # --- Logins and recovery keys in your vault ---------------------------------
