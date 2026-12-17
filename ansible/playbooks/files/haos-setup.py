@@ -86,23 +86,49 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
+LAST_ERROR = {}  # base URL -> why the last probe there didn't work
+
+
+def is_home_assistant(base):
+    """True if Home Assistant's own sign-in API answers at base."""
+    try:
+        with _OPENER.open(base + "/auth/providers", timeout=10) as resp:
+            body = json.loads(resp.read() or b"null")
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+    providers = body.get("providers") if isinstance(body, dict) else body
+    return isinstance(providers, list) and any(isinstance(p, dict) and "type" in p for p in providers)
+
+
 def probe(base):
     """(onboarding steps, None) if Home Assistant itself answers at base,
     else (None, a redirect target or None)."""
     try:
         with _OPENER.open(base + "/api/onboarding", timeout=10) as resp:
-            body = json.loads(resp.read() or b"null")
+            raw = resp.read()
+            try:
+                body = json.loads(raw or b"null")
+            except ValueError:
+                LAST_ERROR[base] = f"HTTP {resp.status}, not JSON: {raw[:80]!r}"
+                return None, None
             if isinstance(body, list):
                 return {st["step"]: st["done"] for st in body}, None
+            LAST_ERROR[base] = f"HTTP {resp.status}, not the onboarding list: {raw[:80]!r}"
     except urllib.error.HTTPError as err:
+        LAST_ERROR[base] = f"HTTP {err.code}"
+        # Newer Home Assistant drops /api/onboarding once onboarding is done.
+        # Make sure it's Home Assistant (its sign-in page lists providers)
+        # rather than HAOS's "preparing" page, then treat every step as done.
+        if err.code == 404 and is_home_assistant(base):
+            return {step: True for step in ("user", "core_config", "analytics", "integration")}, None
         # New installs serve Home Assistant on port 80 and redirect 8123 to it
         # until onboarding is done (HA 2026.12). HAOS's "preparing" page also
         # sits on 80 and answers /api/ with 401 until Home Assistant is up.
         if err.code in (301, 302, 307, 308) and err.headers.get("Location"):
             loc = urllib.parse.urlparse(urllib.parse.urljoin(base + "/", err.headers["Location"]))
             return None, f"{loc.scheme}://{loc.netloc}"
-    except (urllib.error.URLError, OSError, ValueError):
-        pass
+    except (urllib.error.URLError, OSError, ValueError) as err:
+        LAST_ERROR[base] = str(getattr(err, "reason", None) or err)
     return None, None
 
 
@@ -126,7 +152,12 @@ def find_home_assistant():
             if steps is not None:
                 return base, steps
         time.sleep(10)
-    fail(f"Home Assistant didn't answer at {' or '.join(candidates)} (first boot can take 20 minutes; run it again).")
+    why = "; ".join(f"{b}: {LAST_ERROR[b]}" for b in candidates if b in LAST_ERROR)
+    fail(
+        f"Home Assistant didn't answer at {' or '.join(candidates)}"
+        + (f" ({why})" if why else "")
+        + f", tried from {socket.gethostname()}. A first boot can take 20 minutes; run it again."
+    )
 
 
 BASE, STEPS = find_home_assistant()
