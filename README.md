@@ -251,6 +251,9 @@ Bitwarden that `setup-bitwarden.sh` restores).
    touches storage ([docs/SAFETY.md](docs/SAFETY.md)).
 3. Turn on Secrets Manager and create the machine account token in the
    Bitwarden web app, once ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-time-setup)).
+   If you use unifi-infra too, give the same `proxmox-infra` machine account
+   *Can read, write* on its project there, once; `setup-bitwarden.sh` does
+   the rest ([docs/BITWARDEN.md](docs/BITWARDEN.md#one-machine-account-for-both-repos)).
 4. Create the Tailscale OAuth credential in the admin console, once
    ([docs/TAILSCALE.md](docs/TAILSCALE.md)), with the extra scopes if the
    node is [hardened](docs/TAILSCALE.md#hardening-the-node).

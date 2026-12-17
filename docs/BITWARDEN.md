@@ -86,6 +86,44 @@ source scripts/load-secrets.sh
 scripts/tofu-init.sh && (cd tofu && tofu plan)
 ```
 
+## One machine account for both repos
+
+This repo and [unifi-infra](https://github.com/philng/unifi-infra) share one
+machine account, `proxmox-infra`, and one token. The projects stay apart
+(`proxmox-infra`, `unifi-infra`, `drive-backup`); the account has *Can read,
+write* on all three. The Claude admin VM's window token (`proxmox-infra-claude`,
+[CLAUDE-ADMIN.md](CLAUDE-ADMIN.md)) stays on `proxmox-infra` alone, so an
+open window never reaches UniFi's secrets.
+
+**Once, in the web app** (Bitwarden has no API for project access): Secrets
+Manager > *Projects → unifi-infra → Machine accounts*, add `proxmox-infra`
+with **Can read, write**. The same for `drive-backup`, if it isn't there.
+
+**Then, on your computer:**
+
+```sh
+scripts/share-bitwarden-token.sh --check   # what would change; changes nothing
+scripts/share-bitwarden-token.sh           # asks before each switch
+```
+
+`setup-bitwarden.sh` runs it too, wherever unifi-infra is set up. It checks
+that the token in `.env` sees all three projects (or prints the web step
+above and stops), then makes the other bws-kit logins on this computer use
+the same token: unifi-infra's (its Keychain entry, which `bin/bws-creds`
+reads) and your own default one (`drive-backup-setup.sh`,
+`backup-state.sh`). Each switch is checked against that login's project. A
+re-run changes nothing.
+
+When it says everything uses the shared account and unifi-infra's
+`mise run plan` works, delete the old **unifi-infra** machine account in the
+web app (*Machine accounts → unifi-infra → Delete*). That frees one of the
+free plan's three machine-account slots.
+
+**What sharing costs:** the token in `.env` now reads UniFi's secrets too,
+and `playbooks/tandoor.yml` and `playbooks/workout.yml` copy it into CT 102
+and CT 103 for their Drive backups ([BACKUPS.md](BACKUPS.md)). Those
+containers already hold a token that reads everything in `proxmox-infra`.
+
 ## Every session
 
 ```sh

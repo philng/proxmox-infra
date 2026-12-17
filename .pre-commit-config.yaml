@@ -78,6 +78,13 @@ repos:
         files: ^(ansible/playbooks/files/claude-gate\.py|scripts/tests/)
         pass_filenames: false
 
+      - id: share-bitwarden-token-test
+        name: share-bitwarden-token.sh, offline test (fake bws, fresh home)
+        language: system
+        entry: tests/share-bitwarden-token/run.sh
+        files: ^(scripts/share-bitwarden-token\.sh|scripts/lib/ask\.sh|tests/share-bitwarden-token/)
+        pass_filenames: false
+
       - id: storage-guards
         name: ZFS/storage guardrails
         language: system
