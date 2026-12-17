@@ -111,7 +111,7 @@ resource "proxmox_virtual_environment_container" "fileserver" {
   protection            = false
   start_on_boot         = true
   started               = true
-  tags                  = []
+  tags                  = ["tofu"] # unifi-infra's proxmox:tags leaves "tofu" guests to this repo
   template              = false
   timeout_clone         = null
   timeout_create        = null

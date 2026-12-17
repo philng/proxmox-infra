@@ -9,6 +9,9 @@
 #   6. Nothing home-specific in git: no MACs, LAN or Tailscale addresses, or
 #      tailnet names (they go in home.yml, .env or Bitwarden). Examples use
 #      documentation addresses (192.0.2.x) and BC:24:11:00:00:xx.
+#   7. Every guest carries the Proxmox tag "tofu" and takes its VLAN tag from
+#      guest_vlans (lan.yml), so unifi-infra knows to leave it alone
+#      (docs/NETWORK.md#shared-with-unifi-infra).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -75,6 +78,33 @@ leaks=$(git ls-files -z 2>/dev/null | grep -zv -e '^ansible/files/apps/' -e '^sc
 if [[ -n "$leaks" ]]; then
   echo "BLOCKED: home-specific details in git (put them in home.yml, .env or Bitwarden):" >&2
   while IFS= read -r l; do echo "  - ${l:0:160}" >&2; done <<<"$leaks"
+  fail=1
+fi
+
+# 7. Guests are marked as this repo's ("tofu" tag) and their VLAN tag comes
+#    only from guest_vlans, never a literal (docs/NETWORK.md#shared-with-unifi-infra).
+for f in tofu/*.tf; do
+  [[ -e "$f" ]] || continue
+  unmarked=$(awk '
+    /^resource "proxmox_virtual_environment_(vm|container)"/ {
+      if (name != "" && !marked) print name
+      name = $2 "." $3; gsub(/"/, "", name); marked = 0; next
+    }
+    /^resource / { if (name != "" && !marked) print name; name = ""; next }
+    /^[[:space:]]*tags[[:space:]]*=[[:space:]]*\[[^]]*"tofu"/ { marked = 1 }
+    END { if (name != "" && !marked) print name }
+  ' "$f")
+  if [[ -n "$unmarked" ]]; then
+    echo "BLOCKED: guest without tags = [\"tofu\", ...] in $f (unifi-infra would retag it):" >&2
+    while IFS= read -r l; do echo "  - $l" >&2; done <<<"$unmarked"
+    fail=1
+  fi
+done
+literal_vlan=$(grep -nE '^[[:space:]]*vlan_id[[:space:]]*=' tofu/*.tf 2>/dev/null \
+  | grep -vE 'vlan_id[[:space:]]*=[[:space:]]*lookup\(local\.guest_vlans,' || true)
+if [[ -n "$literal_vlan" ]]; then
+  echo "BLOCKED: a guest's VLAN tag must be lookup(local.guest_vlans, ...) (set it in lan.yml):" >&2
+  while IFS= read -r l; do echo "  - $l" >&2; done <<<"$literal_vlan"
   fail=1
 fi
 
