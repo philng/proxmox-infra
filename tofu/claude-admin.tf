@@ -59,8 +59,8 @@ resource "proxmox_virtual_environment_vm" "claude_admin" {
     type = "l26"
   }
 
-  # The cloud image has no guest agent until the playbook installs it, and
-  # tofu would wait for it.
+  # No guest agent: the cloud image has none, tofu would wait for it, and
+  # nothing here needs it (playbooks/claude-admin.yml keeps it uninstalled).
   agent {
     enabled = false
   }
