@@ -38,7 +38,7 @@
 #     the guests' MACs, git-ignored) from Bitwarden, or once from the repo's
 #     history, and keeps Bitwarden's copy (home/settings) up to date
 #   - where unifi-infra is set up too, runs scripts/share-bitwarden-token.sh:
-#     one machine account (proxmox-infra) for both repos
+#     one machine account (homelab-infra) for both repos
 #   - starts the lists of devices that may reach the hardened node with this
 #     computer's tailnet name (TF_VAR_tailscale_pve_ssh_devices and
 #     TF_VAR_tailscale_pve_web_devices, docs/TAILSCALE.md)
@@ -120,7 +120,7 @@ fi
 # Read them from .env only, not from a shell that sourced an older .env.
 unset BWS_ACCESS_TOKEN BWS_PROJECT_ID BWS_SERVER_URL
 step "Bitwarden access token and project"
-echo "    (the token: Secrets Manager > Machine accounts > $project_name > Access tokens)"
+echo "    (the token: Secrets Manager > Machine accounts > homelab-infra > Access tokens)"
 login=(bws-kit login --project "$project_name")
 ((eu)) && login+=(--eu)
 # Without a terminal bws-kit can't ask for a new token, so it fails at once

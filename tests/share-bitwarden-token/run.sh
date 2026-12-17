@@ -72,7 +72,7 @@ printf 'BWS_ACCESS_TOKEN="partial"\nBWS_PROJECT_ID="%s"\n' "$P" >"$t/repo/.env"
 before=$(sums)
 run 0
 expect "unifi-infra: no access"
-expect 'add "proxmox-infra" with'
+expect 'add "homelab-infra" with'
 [[ "$(sums)" == "$before" ]] || { echo "FAIL: changed something without access"; exit 1; }
 
 # Preview: reports, changes nothing.

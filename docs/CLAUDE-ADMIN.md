@@ -26,7 +26,7 @@ Code's sign-in. Settings: `inventory/group_vars/all/claude-admin.yml`.
 1. In the Bitwarden web app, a machine account `proxmox-infra-claude` with
    access to the `proxmox-infra` project only, and an access token for it
    (the script asks for the token). Bitwarden has no API for this. It stays
-   separate from the `proxmox-infra` account that this repo and unifi-infra
+   separate from the `homelab-infra` account that this repo and unifi-infra
    share ([BITWARDEN.md](BITWARDEN.md#one-machine-account-for-both-repos)),
    so a window never reaches UniFi's secrets.
 2. A DHCP reservation in UniFi for the VM's MAC, named `claude-admin`
