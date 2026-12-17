@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Onboard Home Assistant and keep its users in step with the repo.
 
-Run by playbooks/haos.yml ON THE PROXMOX NODE (it's on the LAN, so it can
-always reach the VM). Standard library only: Proxmox has no extra packages.
+Run by playbooks/haos.yml on the computer running Ansible when it has a URL
+for Home Assistant (the node can't reach the IoT VLAN), else on the Proxmox
+node, which finds the address through the guest agent. Standard library only.
 
 Settings come as base64 JSON in HAOS_SETTINGS_B64, secrets as environment variables
 (never arguments, so they don't show up in `ps`). Prints one JSON line:
@@ -108,7 +109,10 @@ def probe(base):
 def find_home_assistant():
     """Wait until Home Assistant answers. Returns (base URL, onboarding steps)."""
     if S.get("url"):
-        candidates = [S["url"].rstrip("/")]
+        base = S["url"].rstrip("/")
+        candidates = [base]
+        if urllib.parse.urlparse(base).port is None:
+            candidates.append(base + ":8123")  # older installs only listen on 8123
     else:
         ip = ip_for_vm()
         candidates = [f"http://{ip}", f"http://{ip}:8123"]
