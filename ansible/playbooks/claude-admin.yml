@@ -57,6 +57,7 @@
         name: "{{ ca_user }}"
         shell: /bin/bash
         password_lock: true
+      register: ca_account
 
     - name: No sudo for Claude
       ansible.builtin.file:
@@ -87,6 +88,8 @@
       become: true
       become_user: "{{ ca_user }}"
       loop: [id_ed25519, id_root_window, id_github]
+      # A preview on a new VM: the account doesn't exist yet to run as.
+      when: not (ansible_check_mode and ca_account is changed)
 
     # GitHub's published host key, checked by fingerprint
     # (docs.github.com, "GitHub's SSH key fingerprints").
