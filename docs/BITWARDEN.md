@@ -42,7 +42,8 @@ for these:
    Subscription* page and add **Secrets Manager (Free)**. The free plan
    allows 3 machine accounts and 3 projects, which is plenty here.
 2. **Create a machine account.** Use the product switcher to open Secrets
-   Manager, then *Machine accounts → New*, name it `proxmox-infra`. On
+   Manager, then *Machine accounts → New*, name it `homelab-infra` (this repo and
+   unifi-infra share it, see below). On
    *Access tokens*, create a token (no expiry, or a long one) and copy it.
    It's shown once.
 
@@ -89,15 +90,19 @@ scripts/tofu-init.sh && (cd tofu && tofu plan)
 ## One machine account for both repos
 
 This repo and [unifi-infra](https://github.com/philng/unifi-infra) share one
-machine account, `proxmox-infra`, and one token. The projects stay apart
+machine account, `homelab-infra`, and one token. The projects stay apart
 (`proxmox-infra`, `unifi-infra`, `drive-backup`); the account has *Can read,
 write* on all three. The Claude admin VM's window token (`proxmox-infra-claude`,
 [CLAUDE-ADMIN.md](CLAUDE-ADMIN.md)) stays on `proxmox-infra` alone, so an
 open window never reaches UniFi's secrets.
 
 **Once, in the web app** (Bitwarden has no API for project access): Secrets
-Manager > *Projects → unifi-infra → Machine accounts*, add `proxmox-infra`
+Manager > *Projects → unifi-infra → Machine accounts*, add `homelab-infra`
 with **Can read, write**. The same for `drive-backup`, if it isn't there.
+
+It was called `proxmox-infra` before it was shared. To rename it: *Machine
+accounts → proxmox-infra → Config*, name `homelab-infra`, *Save*. Its access tokens
+and project access stay as they are, so nothing on your computer changes.
 
 **Then, on your computer:**
 

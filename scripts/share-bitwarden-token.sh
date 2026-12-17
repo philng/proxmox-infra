@@ -6,8 +6,8 @@
 #   scripts/share-bitwarden-token.sh          # check, then switch (asks first)
 #   scripts/share-bitwarden-token.sh --check  # only report; changes nothing
 #
-# The shared account is this repo's `proxmox-infra` machine account (the
-# token in .env). The projects stay apart; the account gets "Can read,
+# The shared account is the `homelab-infra` machine account (the token in .env;
+# called `proxmox-infra` before it was shared: renaming keeps its tokens). The projects stay apart; the account gets "Can read,
 # write" on unifi-infra and drive-backup too. The Claude admin VM's window
 # token (`proxmox-infra-claude`) stays on proxmox-infra alone.
 #
@@ -64,7 +64,7 @@ server=$(env -u BWS_ACCESS_TOKEN -u BWS_PROJECT_ID -u BWS_SERVER_URL \
 [[ -n "$token" ]] || { echo "No access token in .env yet: run scripts/setup-bitwarden.sh first." >&2; exit 1; }
 if [[ -n "$server" ]]; then export BWS_SERVER_URL="$server"; else unset BWS_SERVER_URL; fi
 
-step "The proxmox-infra machine account's projects"
+step "The homelab-infra machine account's projects"
 seen=$(projects_of "$token")
 [[ -n "$seen" ]] || { echo "Bitwarden refused the token in .env: run scripts/setup-bitwarden.sh." >&2; exit 1; }
 missing=()
@@ -74,7 +74,7 @@ done
 if ((${#missing[@]})); then
   echo
   echo "    In the Bitwarden web app (Secrets Manager), for each of: ${missing[*]}"
-  echo "    Projects > (project) > Machine accounts > add \"proxmox-infra\" with"
+  echo "    Projects > (project) > Machine accounts > add \"homelab-infra\" with"
   echo "    \"Can read, write\". Then run this again. (Bitwarden has no API for this.)"
   exit 0
 fi
@@ -104,7 +104,7 @@ for l in "${logins[@]}"; do
     pending=1
     continue
   fi
-  if ! ask_yn "Switch $svc's saved token to the shared proxmox-infra one?" N; then
+  if ! ask_yn "Switch $svc's saved token to the shared homelab-infra one?" N; then
     echo "    Left as it is."
     pending=1
     continue
@@ -139,7 +139,7 @@ if ((pending)); then
   echo "Not everything on this computer uses the shared token yet. Keep the unifi-infra"
   echo "machine account until it does."
 else
-  echo "Everything on this computer uses the shared proxmox-infra machine account."
+  echo "Everything on this computer uses the shared homelab-infra machine account."
   echo "Once unifi-infra's 'mise run plan' works, delete the old one in the web app:"
   echo "Secrets Manager > Machine accounts > unifi-infra > Delete (docs/BITWARDEN.md)."
 fi
