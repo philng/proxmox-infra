@@ -168,8 +168,9 @@
         - name: Find this image's checksum
           ansible.builtin.set_fact:
             ca_sha512: >-
-              {{ ca_sums.content.splitlines() | select('search', '\\s' ~ (claude_admin_image_url | basename) ~ '$')
-                 | map('split') | map('first') | first | default('') }}
+              {% for line in ca_sums.content.splitlines() if (line.split() | last | default('')) == (claude_admin_image_url | basename) -%}
+              {{ line.split() | first }}
+              {%- endfor %}
 
         - name: Debian must list it
           ansible.builtin.assert:
