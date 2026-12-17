@@ -1,0 +1,57 @@
+# Runs playbooks/claude-admin.yml against a fresh Debian 13 container
+# (scripts/test-claude-admin-vm.sh): preview, real run, and a re-run that must
+# change nothing. No Proxmox, GitHub deploy key, Bitwarden or Claude
+# credentials; it never reaches the node.
+#
+# Only runs when the admin VM's playbook or something it uses changes.
+name: claude-admin-vm
+
+on:
+  pull_request:
+    paths: &paths
+      - ansible/playbooks/claude-admin.yml
+      - ansible/playbooks/files/claude-*
+      - ansible/tasks/claude-*.yml
+      - ansible/inventory/group_vars/all/claude-*.yml
+      - ansible/inventory/host_vars/claude-admin/**
+      - ansible/ansible.cfg
+      - scripts/bootstrap.sh
+      - scripts/test-claude-admin-vm.sh
+      - tests/claude-admin-vm/**
+      - mise.toml
+      - .github/workflows/claude-admin-vm.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  fresh-debian:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the test pushes HEAD into the container's repo copy
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise
+            ~/.cache/pip
+          key: tools-${{ runner.os }}-${{ hashFiles('mise.toml', 'ansible/requirements.*', '.pre-commit-config.yaml') }}
+
+      - name: Install mise (pinned, as in checks.yml)
+        env:
+          MISE_VERSION: v2026.11.14
+        run: curl -fsSL https://mise.run | sh
+
+      - name: Bootstrap
+        run: scripts/bootstrap.sh --no-shell-hook --no-bitwarden
+
+      - name: claude-admin.yml on a fresh Debian 13
+        run: mise exec -- scripts/test-claude-admin-vm.sh
