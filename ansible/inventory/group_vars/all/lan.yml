@@ -10,6 +10,8 @@
 
 # VLAN tag on each guest's network card (the node's bridge is VLAN-aware).
 # UniFi decides what each VLAN is; a guest not listed here is untagged.
+# This list is the only place a guest's tag is set: unifi-infra leaves guests
+# tagged "tofu" alone (docs/NETWORK.md#shared-with-unifi-infra).
 guest_vlans:
   fileserver: 50
   adguard: 50

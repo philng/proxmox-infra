@@ -56,6 +56,30 @@ To turn it on:
    If something goes wrong, the physical console still works, and
    `pve-firewall stop` turns it off.
 
+## Shared with unifi-infra
+
+The UniFi network has its own repo, unifi-infra, and its `mise run
+proxmox:tags` also talks to this node. Each thing has one owner:
+
+| Thing | Owner | The other repo |
+|---|---|---|
+| Networks, VLAN IDs, subnets, zone firewall, Wi-Fi, switch ports | unifi-infra | this repo reads them (`lan.yml`, this page) and never changes them |
+| DHCP reservations (fixed IPs) and local DNS names | unifi-infra | this repo gives each guest a fixed MAC (`guest_macs`) and uses DHCP inside it, never a static IP |
+| Guests (create, size, disks, MACs), the node, `vmbr0`, the Proxmox firewall, Proxmox users and tokens | this repo | unifi-infra never changes them |
+| VLAN tag of a guest this repo creates | this repo (`guest_vlans` in `lan.yml`) | `proxmox:tags` only checks it, and reports a conflict if UniFi expects another network |
+| VLAN tag of a guest made by hand (no `tofu` tag) | unifi-infra (`proxmox:tags`) | |
+| AdGuard Home's config | this repo (`ansible/files/apps/adguard/AdGuardHome.yaml`) | unifi-infra's `adguard:local-dns` adds the `[/home.arpa/]` and `[//]` upstreams, which that file already has; keep them |
+
+How unifi-infra tells the guests apart: every guest here carries the Proxmox
+tag `tofu`, and its `vlan_id` is `lookup(local.guest_vlans, ...)`.
+`scripts/check-guards.sh` (CI) refuses a guest without either. A guest
+without the `tofu` tag is fair game for `proxmox:tags`.
+
+To move a guest to another network: change its entry in `guest_vlans`,
+dry-run and apply here, and choose the same network for its MAC in
+unifi-infra's `mise run devices:assign` so its `verify` agrees. A VLAN ID in
+`guest_vlans` must be one unifi-infra defines.
+
 ## Networks (UniFi decides; the server follows)
 
 The Proxmox node stays on the home LAN (untagged) at its fixed address. Its

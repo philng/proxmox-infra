@@ -22,3 +22,12 @@ Standing rules for anyone (person or agent) changing this repo.
   logs or docs.
 - **Write as if the repo were public.** Home-specific details (tailnet name,
   device MACs and the like) go in `.env` or git-ignored files, not git.
+- **UniFi is shared with the unifi-infra repo.** Who owns what is in
+  docs/NETWORK.md, *Shared with unifi-infra*; keep it in step with
+  unifi-infra's README and CLAUDE.md. In short: unifi-infra owns networks,
+  VLAN IDs, DHCP reservations and the zone firewall; never change those from
+  here, and use DHCP in guests, not static IPs. This repo owns guests, the
+  node, `vmbr0` and each of its guests' VLAN tag, set only through
+  `guest_vlans` in `lan.yml`. Every guest carries the Proxmox tag `tofu`, so
+  unifi-infra's `proxmox:tags` leaves it alone (`check-guards.sh` enforces
+  both).
