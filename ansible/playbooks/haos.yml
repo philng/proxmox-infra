@@ -55,12 +55,46 @@
         label: "{{ item.key }}"
       no_log: true
 
+    # Quick checks first, so a VM that's off or an agent that doesn't answer
+    # says so at once instead of the next task waiting silently for minutes.
+    - name: Is the Home Assistant VM running?
+      ansible.builtin.command: qm status {{ haos_vm_id }}
+      register: haos_vm_status
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only
+
+    - name: Does its guest agent answer?
+      ansible.builtin.command: timeout 20 qm guest cmd {{ haos_vm_id }} ping
+      register: haos_agent
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only
+      when: not haos_url and 'running' in haos_vm_status.stdout
+
+    - name: Stop when Home Assistant can't be reached
+      ansible.builtin.fail:
+        msg: "{{ haos_why_not_running if 'running' not in haos_vm_status.stdout else haos_why_no_agent }}"
+      vars:
+        haos_why_not_running: >-
+          VM {{ haos_vm_id }} isn't running ({{ haos_vm_status.stdout | trim or haos_vm_status.stderr | trim }}).
+          Start it, or wait for it to boot, then run this again.
+        haos_why_no_agent: >-
+          VM {{ haos_vm_id }}'s guest agent doesn't answer, so its address is unknown.
+          Wait a few minutes after a boot, or pass its address: -e haos_url=http://<its address>
+      when: >-
+        'running' not in haos_vm_status.stdout
+        or (not haos_url and haos_agent.rc | default(0) != 0)
+
     # JSON goes in base64 so Ansible can't turn it back into a dict on the way.
+    # A preview waits a minute for Home Assistant to answer; a real run waits
+    # up to 15 (a first boot is slow). The task is cut off after 20 either way.
     - name: Onboard Home Assistant and sync its accounts
       ansible.builtin.script:
         cmd: files/haos-setup.py
         executable: python3
       check_mode: false # the script has its own dry run (settings.check)
+      timeout: 1200
       register: haos_result
       changed_when: (haos_result.stdout_lines | last | default('{}') | from_json).changed | default(false)
       failed_when: false # reported below without the secrets
@@ -71,6 +105,7 @@
             'vmid': haos_vm_id,
             'url': haos_url,
             'check': ansible_check_mode,
+            'wait_seconds': 60 if ansible_check_mode else 900,
             'set_passwords': haos_set_passwords | bool,
             'owner': {'username': haos_owner_username, 'name': haos_owner_name},
             'core': haos_core_config,
@@ -91,8 +126,10 @@
              if (haos_result.stdout_lines | default([]) | length > 0
                  and (haos_result.stdout_lines | last).startswith('{'))
              else {'failed': true, 'actions': [],
-                   'msg': 'haos-setup.py crashed (exit ' ~ (haos_result.rc | default('?')) ~ '): '
-                          ~ (haos_result.stderr_lines | default(['no output']) | last | default('no output'))} }}
+                   'msg': ('haos-setup.py took over 20 minutes and was stopped: Home Assistant never answered.'
+                           if haos_result.msg | default('') is search('timed out|timeout')
+                           else 'haos-setup.py crashed (exit ' ~ (haos_result.rc | default('?')) ~ '): '
+                                ~ (haos_result.stderr_lines | default(['no output']) | last | default('no output')))} }}
 
     - name: What changed
       ansible.builtin.debug:
