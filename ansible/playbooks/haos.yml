@@ -4,8 +4,8 @@
 #   ansible-playbook playbooks/haos.yml --check   # what it would do
 #   ansible-playbook playbooks/haos.yml
 #
-# Runs on the Proxmox node, which is on the LAN and finds the VM's address
-# through the QEMU guest agent. Through Home Assistant's own API it:
+# Checks the VM on the Proxmox node, then talks to Home Assistant from the
+# computer running Ansible (haos_url): the node can't reach the IoT VLAN. Through Home Assistant's own API it:
 #   - finishes onboarding: the owner account (haos/owner-password), location,
 #     units, time zone, analytics off. Steps already done (by hand, or by
 #     restoring a backup) are skipped.
@@ -24,7 +24,11 @@
   gather_facts: false
   vars:
     haos_vm_id: 110 # tofu/haos.tf
-    haos_url: "" # e.g. http://192.0.2.30 to skip the guest agent lookup
+    # Home Assistant sits on the IoT VLAN, which the node can't reach, so the
+    # onboarding talks to it from the computer running Ansible, by its name
+    # from UniFi. Port 80 and 8123 are both tried. "" finds the address
+    # through the VM's guest agent and talks to it from the node instead.
+    haos_url: "http://homeassistant.{{ local_domain }}"
     haos_set_passwords: false
     haos_ids: "{{ (bitwarden_ids | default({})).haos | default({}) }}"
   tasks:
@@ -93,6 +97,9 @@
       ansible.builtin.script:
         cmd: files/haos-setup.py
         executable: python3
+      # From this computer when haos_url is set (the node can't reach the
+      # IoT VLAN); from the node when it has to ask the guest agent.
+      delegate_to: "{{ 'localhost' if haos_url else inventory_hostname }}"
       check_mode: false # the script has its own dry run (settings.check)
       timeout: 1200
       register: haos_result
