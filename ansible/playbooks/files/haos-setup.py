@@ -89,6 +89,17 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 LAST_ERROR = {}  # base URL -> why the last probe there didn't work
 
 
+def is_home_assistant(base):
+    """True if Home Assistant's own sign-in API answers at base."""
+    try:
+        with _OPENER.open(base + "/auth/providers", timeout=10) as resp:
+            body = json.loads(resp.read() or b"null")
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+    providers = body.get("providers") if isinstance(body, dict) else body
+    return isinstance(providers, list) and any(isinstance(p, dict) and "type" in p for p in providers)
+
+
 def probe(base):
     """(onboarding steps, None) if Home Assistant itself answers at base,
     else (None, a redirect target or None)."""
@@ -105,6 +116,11 @@ def probe(base):
             LAST_ERROR[base] = f"HTTP {resp.status}, not the onboarding list: {raw[:80]!r}"
     except urllib.error.HTTPError as err:
         LAST_ERROR[base] = f"HTTP {err.code}"
+        # Newer Home Assistant drops /api/onboarding once onboarding is done.
+        # Make sure it's Home Assistant (its sign-in page lists providers)
+        # rather than HAOS's "preparing" page, then treat every step as done.
+        if err.code == 404 and is_home_assistant(base):
+            return {step: True for step in ("user", "core_config", "analytics", "integration")}, None
         # New installs serve Home Assistant on port 80 and redirect 8123 to it
         # until onboarding is done (HA 2026.12). HAOS's "preparing" page also
         # sits on 80 and answers /api/ with 401 until Home Assistant is up.
