@@ -196,6 +196,16 @@
     # Higher precedence than hosts.yml: on the VM the node is reached as
     # `claude` through the gate, or as root with the window key in a node
     # window (CLAUDE_WINDOW_LEVEL, set by claude-unlocked). git ignores both.
+    - name: Folders for the VM-only connection settings
+      ansible.builtin.file:
+        path: "{{ ca_dir }}/ansible/inventory/{{ item }}"
+        state: directory
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0755"
+      loop: [host_vars/pve, group_vars/lxc]
+      when: ca_ls_remote.rc == 0
+
     - name: VM-only connection settings
       ansible.builtin.copy:
         dest: "{{ ca_dir }}/ansible/inventory/{{ item.path }}"
