@@ -18,6 +18,11 @@ Standing rules for anyone (person or agent) changing this repo.
   or a real playbook run only after Philip says yes to that change. New
   things are tried on a throwaway guest on `local-lvm`, never on 100, 101,
   110 or 111. See docs/TESTING.md.
+- **Test on a fresh system before handing over a run.** A playbook for a
+  new guest runs first against a fresh container of the same OS in CI
+  (like `scripts/test-claude-admin-vm.sh`): preview, real run, and a re-run
+  that changes nothing. Fix everything it finds in one go, then ask Philip
+  to run it once.
 - **Secrets stay in Bitwarden.** Never commit them, and never print them in
   logs or docs.
 - **Write as if the repo were public.** Home-specific details (tailnet name,
