@@ -129,6 +129,10 @@ ssh -o BatchMode=yes "$PVE_SSH" "qm status $vmid" >/dev/null 2>&1 \
 # --- 4 --------------------------------------------------------------------------
 step "4/9 Its LAN address"
 addr=$(python3 -I -c 'import socket,sys; print(socket.gethostbyname(sys.argv[1]))' "$vm_name.$domain" 2>/dev/null || true)
+# macOS keeps an earlier "not found" for a while; ask the DNS server directly too.
+if [[ -z "$addr" ]] && command -v dig >/dev/null; then
+  addr=$(dig +short +time=3 +tries=1 A "$vm_name.$domain" | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)
+fi
 if [[ -z "$addr" ]]; then
   echo "    $vm_name.$domain doesn't resolve yet. Reserve the VM's MAC in UniFi with the"
   echo "    name $vm_name (scripts/hosts.sh lists it), wait a minute, and run this again." >&2
