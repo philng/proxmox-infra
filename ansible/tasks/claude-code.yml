@@ -16,6 +16,14 @@
     state: directory
     mode: "0755"
 
+# gpg reads the key's fingerprint below (minimal cloud images ship only
+# gpgv); deb822_repository needs python3-debian.
+- name: Install gpg and python3-debian
+  ansible.builtin.apt:
+    name: [gnupg, python3-debian]
+    state: present
+  register: claude_code_gpg
+
 - name: Claude Code's signing key
   ansible.builtin.get_url:
     url: https://downloads.claude.ai/keys/claude-code.asc
@@ -36,8 +44,9 @@
     fail_msg: >-
       /etc/apt/keyrings/claude-code.asc isn't the Claude Code release key
       ({{ claude_code_key_fingerprint }}). Not adding the repository.
+      {{ claude_code_key_info.stderr | default('') }}
     quiet: true
-  when: not (ansible_check_mode and claude_code_key is changed)
+  when: not (ansible_check_mode and (claude_code_key is changed or claude_code_gpg is changed))
 
 - name: Claude Code's apt repository ({{ claude_code_channel }})
   ansible.builtin.deb822_repository:
@@ -48,13 +57,14 @@
     components: main
     signed_by: /etc/apt/keyrings/claude-code.asc
   register: claude_code_repo
+  when: not (ansible_check_mode and claude_code_gpg is changed)
 
 - name: Install Claude Code
   ansible.builtin.apt:
     name: claude-code
     state: present
     update_cache: "{{ claude_code_repo is changed }}"
-  when: not (ansible_check_mode and claude_code_repo is changed)
+  when: not (ansible_check_mode and (claude_code_repo is changed or claude_code_repo is skipped))
 
 - name: Folder for Claude Code's managed settings
   ansible.builtin.file:

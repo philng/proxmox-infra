@@ -9,3 +9,9 @@ ansible_user: "{{ admin_user }}"
 # key that CHANGES. After rebuilding it: ssh-keygen -R claude-admin.home.arpa
 ansible_ssh_common_args: -o StrictHostKeyChecking=accept-new
 ansible_ssh_use_tty: false
+
+# Tasks that run as Claude's own (unprivileged) user would otherwise need
+# setfacl on the VM before the first package install, which breaks the
+# preview on a new VM. Pipelining sends the module over stdin instead of a
+# temporary file, so nothing needs sharing between users.
+ansible_pipelining: true

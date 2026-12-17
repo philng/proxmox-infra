@@ -34,10 +34,10 @@
       ansible.builtin.wait_for_connection:
         timeout: 300
 
-    # acl: Ansible needs setfacl to run tasks as the claude user.
+    # acl: Ansible needs setfacl to run tasks as the claude user; unzip: bootstrap.sh.
     - name: Packages
       ansible.builtin.apt:
-        name: [acl, git, tmux, jq, curl, ca-certificates, python3, python3-venv, openssh-client, unattended-upgrades]
+        name: [acl, unzip, git, tmux, jq, curl, ca-certificates, python3, python3-venv, openssh-client, unattended-upgrades]
         state: present
         update_cache: true
         cache_valid_time: 3600
@@ -57,6 +57,7 @@
         name: "{{ ca_user }}"
         shell: /bin/bash
         password_lock: true
+      register: ca_account
 
     - name: No sudo for Claude
       ansible.builtin.file:
@@ -87,6 +88,8 @@
       become: true
       become_user: "{{ ca_user }}"
       loop: [id_ed25519, id_root_window, id_github]
+      # A preview on a new VM: the account doesn't exist yet to run as.
+      when: not (ansible_check_mode and ca_account is changed)
 
     # GitHub's published host key, checked by fingerprint
     # (docs.github.com, "GitHub's SSH key fingerprints").
@@ -196,6 +199,16 @@
     # Higher precedence than hosts.yml: on the VM the node is reached as
     # `claude` through the gate, or as root with the window key in a node
     # window (CLAUDE_WINDOW_LEVEL, set by claude-unlocked). git ignores both.
+    - name: Folders for the VM-only connection settings
+      ansible.builtin.file:
+        path: "{{ ca_dir }}/ansible/inventory/{{ item }}"
+        state: directory
+        owner: "{{ ca_user }}"
+        group: "{{ ca_user }}"
+        mode: "0755"
+      loop: [host_vars/pve, group_vars/lxc]
+      when: ca_ls_remote.rc == 0
+
     - name: VM-only connection settings
       ansible.builtin.copy:
         dest: "{{ ca_dir }}/ansible/inventory/{{ item.path }}"
