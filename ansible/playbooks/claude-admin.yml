@@ -157,6 +157,13 @@
         version: "{{ claude_admin_branch }}"
         update: true
         force: false
+      register: ca_clone
+
+    # A preview doesn't clone, so on a first run the steps inside the clone
+    # have nothing to work on yet; the real run does them.
+    - name: Is the clone there to work in?
+      ansible.builtin.set_fact:
+        ca_repo_ready: "{{ ca_ls_remote.rc == 0 and not (ansible_check_mode and ca_clone is changed) }}"
 
     # The settings that aren't in git: .env without any token or secret, the
     # inventory, your addresses (home.yml) and the Bitwarden IDs (IDs aren't secret). The VM reaches the
@@ -181,7 +188,7 @@
           VIA_LAN="1"
           PROXMOX_VE_ENDPOINT="https://{{ pve_lan }}:8006/"
           TF_VAR_proxmox_ssh_address="{{ pve_lan }}"
-      when: ca_ls_remote.rc == 0
+      when: ca_repo_ready | bool
 
     - name: The inventory, home.yml and Bitwarden IDs
       ansible.builtin.copy:
@@ -194,7 +201,7 @@
         - ansible/inventory/hosts.yml
         - ansible/inventory/group_vars/all/bitwarden_ids.yml
         - ansible/inventory/group_vars/all/home.yml
-      when: ca_ls_remote.rc == 0
+      when: ca_repo_ready | bool
 
     # Higher precedence than hosts.yml: on the VM the node is reached as
     # `claude` through the gate, or as root with the window key in a node
@@ -207,7 +214,7 @@
         group: "{{ ca_user }}"
         mode: "0755"
       loop: [host_vars/pve, group_vars/lxc]
-      when: ca_ls_remote.rc == 0
+      when: ca_repo_ready | bool
 
     - name: VM-only connection settings
       ansible.builtin.copy:
@@ -232,7 +239,7 @@
             ansible_user: claude
       loop_control:
         label: "{{ item.path }}"
-      when: ca_ls_remote.rc == 0
+      when: ca_repo_ready | bool
 
     - name: The toolchain (scripts/bootstrap.sh, as Claude)
       ansible.builtin.command:
@@ -243,7 +250,7 @@
       become_user: "{{ ca_user }}"
       environment:
         ASK_NONINTERACTIVE: "1"
-      when: ca_ls_remote.rc == 0
+      when: ca_repo_ready | bool
 
     - name: The unlock helper
       ansible.builtin.copy:
