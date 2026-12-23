@@ -206,6 +206,26 @@ if ! in_vm "sudo test -d $ca_dir/.git"; then
   exit 1
 fi
 
+# Claude's way to the node: its key, through the gate, from the VM's address.
+# The network may wall the VM off from the node on purpose (UniFi blocks
+# Homelab -> the node's LAN by default), so this only reports.
+echo "    Checking whether the VM reaches the node's gate..."
+if gate_err=$(in_vm "sudo -iu claude timeout 20 ssh -o BatchMode=yes node status" 2>&1); then
+  echo "    The gate answers."
+else
+  node_host=$(in_vm "sudo -iu claude ssh -G node" | awk '$1 == "hostname" {print $2}')
+  if ! in_vm "timeout 5 bash -c 'exec 3<>/dev/tcp/$node_host/22'" 2>/dev/null; then
+    echo "    The VM can't reach the node ($node_host, port 22): the network drops it."
+    echo "    Claude works in the VM, but can't read or change anything on the node"
+    echo "    until UniFi lets the VM's address reach the node on TCP 22."
+  else
+    echo "    The VM reaches the node, but the gate turned it away:"
+    echo "    $gate_err"
+    echo "    Check claude-gate.yml was applied with the VM's address (CLAUDE_ADMIN_ADDRESS)"
+    echo "    and its key (claude/node-public-key in Bitwarden)."
+  fi
+fi
+
 # --- 9 --------------------------------------------------------------------------
 step "9/9 Claude Code's sign-in and Remote Control"
 as_claude() { printf 'sudo -iu claude sh -c %q' "cd $ca_dir && $*"; }
