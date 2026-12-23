@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs playbooks/claude-admin.yml against a fresh Debian 13 container, the
 # way scripts/claude-admin-setup.sh runs it against the real VM: the preview
-# (--check --diff), the real run, then the real run again, which must change
+# (--check --diff), a run before GitHub accepts the deploy key, the preview
+# after it does, the real run, then the real run again, which must change
 # nothing. CI runs it on every change to the playbook or what it uses, so a
 # package the cloud image lacks or a step that isn't idempotent fails here
 # instead of on the VM.
@@ -80,6 +81,18 @@ fail=0
 echo "==> The preview on a new VM (--check --diff)"
 if ! run --check --diff; then
   echo "FAIL  the preview stopped on a new VM" >&2
+  fail=1
+fi
+
+# As in scripts/claude-admin-setup.sh: step 5 runs before GitHub has the
+# deploy key, so the first real run can't clone; the preview at step 8 then
+# finds the account and the key but no clone yet.
+echo "==> A real run before GitHub accepts the deploy key"
+run -e claude_admin_repo=/srv/not-there.git || { echo "FAIL  the run without the repo" >&2; exit 1; }
+
+echo "==> The preview once the key works (account there, nothing cloned yet)"
+if ! run --check --diff; then
+  echo "FAIL  the preview before the first clone" >&2
   fail=1
 fi
 
