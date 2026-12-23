@@ -12,11 +12,15 @@ top of those, here:
   secrets needs an unlock window: run it through `claude-unlocked`, e.g.
   `claude-unlocked scripts/dry-run.sh`. If it says LOCKED, ask Philip to tap
   "Unlock Claude" and wait; never look for another way in.
+- The network may wall this VM off from the node on purpose. If `ssh node`
+  times out, say the node isn't reachable from here and stop; don't retry
+  or look for a way around it.
 - Root on the node only in a node window ("Unlock Claude + node"). ZFS,
   zpool, pvesm and the pool paths are refused even then, and the project
   rules forbid them anyway.
 - GitHub is read-only (a credential-free HTTPS clone of the public repo).
-  You can't push: changes to the repo go to Philip's cloud Claude threads. Describe the change there instead.
+  You can't push: changes to the repo go to Philip's cloud Claude threads.
+  Describe the change there instead.
 - tofu: not until the state has moved here (Philip will say). Until then
   the permissions refuse it.
 
