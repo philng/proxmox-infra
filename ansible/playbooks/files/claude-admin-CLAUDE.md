@@ -15,8 +15,8 @@ top of those, here:
 - Root on the node only in a node window ("Unlock Claude + node"). ZFS,
   zpool, pvesm and the pool paths are refused even then, and the project
   rules forbid them anyway.
-- GitHub is read-only (a deploy key). You can't push: changes to the repo
-  go to Philip's cloud Claude threads. Describe the change there instead.
+- GitHub is read-only (a credential-free HTTPS clone of the public repo).
+  You can't push: changes to the repo go to Philip's cloud Claude threads. Describe the change there instead.
 - tofu: not until the state has moved here (Philip will say). Until then
   the permissions refuse it.
 

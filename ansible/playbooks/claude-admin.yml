@@ -6,7 +6,7 @@
 #   ansible-playbook playbooks/claude-admin.yml
 #
 # scripts/claude-admin-setup.sh runs this and the steps around it (the
-# deploy key on GitHub, the keys in Bitwarden, Claude Code's sign-in).
+# keys in Bitwarden, the node's gate, Claude Code's sign-in).
 #
 # Nothing here touches the node or ZFS: the VM's disk is on local-lvm.
 
@@ -80,29 +80,25 @@
     # Made here and never copied out; only the public halves leave, through
     # scripts/claude-admin-setup.sh. id_ed25519 is the gate key (the default,
     # so Ansible's pct connection finds it), id_root_window the node-window
-    # key, id_github the read-only deploy key.
+    # key.
     - name: Claude's keys
       ansible.builtin.command:
         argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "claude-admin {{ item }}", -f, "{{ ca_home }}/.ssh/{{ item }}"]
         creates: "{{ ca_home }}/.ssh/{{ item }}"
       become: true
       become_user: "{{ ca_user }}"
-      loop: [id_ed25519, id_root_window, id_github]
+      loop: [id_ed25519, id_root_window]
       # A preview on a new VM: the account doesn't exist yet to run as.
       when: not (ansible_check_mode and ca_account is changed)
 
-    # GitHub's published host key, checked by fingerprint
-    # (docs.github.com, "GitHub's SSH key fingerprints").
-    - name: GitHub's host key
-      ansible.builtin.copy:
-        dest: "{{ ca_home }}/.ssh/known_hosts_github"
-        owner: "{{ ca_user }}"
-        group: "{{ ca_user }}"
-        mode: "0644"
-        content: |
-          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    # The repo is cloned over HTTPS now, so the old GitHub deploy key goes.
+    - name: No GitHub deploy key
+      ansible.builtin.file:
+        path: "{{ ca_home }}/.ssh/{{ item }}"
+        state: absent
+      loop: [id_github, id_github.pub, known_hosts_github]
 
-    - name: SSH settings (the node over the LAN, GitHub read-only)
+    - name: SSH settings (the node over the LAN)
       ansible.builtin.copy:
         dest: "{{ ca_home }}/.ssh/config"
         owner: "{{ ca_user }}"
@@ -122,15 +118,11 @@
             IdentityFile ~/.ssh/id_root_window
             IdentitiesOnly yes
             StrictHostKeyChecking accept-new
-          Host github.com
-            IdentityFile ~/.ssh/id_github
-            IdentitiesOnly yes
-            UserKnownHostsFile ~/.ssh/known_hosts_github
-            StrictHostKeyChecking yes
 
     # --- The repo (read-only) and its toolchain -------------------------------
 
-    - name: Can the deploy key read the repo?
+    # A dropped connection gets three more tries before this gives up.
+    - name: Can the VM reach the repo?
       ansible.builtin.command: git ls-remote {{ claude_admin_repo }} HEAD # noqa: command-instead-of-module
       become: true
       become_user: "{{ ca_user }}"
@@ -138,13 +130,16 @@
       changed_when: false
       failed_when: false
       check_mode: false # read-only
+      retries: 3
+      delay: 10
+      until: ca_ls_remote.rc == 0
 
     - name: Say what's missing
       ansible.builtin.debug:
         msg: >-
-          GitHub doesn't accept the VM's deploy key yet, so the repo isn't
-          cloned. scripts/claude-admin-setup.sh adds it (read-only); then run
-          this again.
+          The VM couldn't reach {{ claude_admin_repo }}, so the repo isn't
+          cloned: {{ ca_ls_remote.stderr | default('') | trim }}. Run this
+          again once it can.
       when: ca_ls_remote.rc != 0
 
     - name: Clone or update the repo
@@ -158,6 +153,9 @@
         update: true
         force: false
       register: ca_clone
+      retries: 3
+      delay: 10
+      until: ca_clone is succeeded
 
     # A preview doesn't clone, so on a first run the steps inside the clone
     # have nothing to work on yet; the real run does them.

@@ -16,14 +16,14 @@
 #   4. Its LAN address into .env (CLAUDE_ADMIN_ADDRESS): the gate only lets
 #      its keys in from there.
 #   5. playbooks/claude-admin.yml: Claude's account and keys inside the VM.
-#   6. The keys' public halves: into Bitwarden (claude/node-public-key,
-#      claude/root-window-public-key), and the deploy key on GitHub,
-#      read-only (needs the gh CLI; otherwise it prints what to add).
+#   6. The keys' public halves into Bitwarden (claude/node-public-key,
+#      claude/root-window-public-key). The VM clones the public repo over
+#      HTTPS, so GitHub needs no key (an old deploy key is removed).
 #   7. This computer's unlock key, and the Bitwarden token a window hands
 #      out (claude/window-bws-token: the proxmox-infra-claude machine
 #      account's token, which only you can create, in the Bitwarden web app).
 #   8. tofu again (refreshes the Bitwarden IDs), then the node's gate and
-#      firewall, then the VM again (now it can clone the repo).
+#      firewall, then the VM again.
 #   9. Claude Code's sign-in and Remote Control's first-run questions. Needs you.
 set -euo pipefail
 
@@ -153,21 +153,21 @@ run_playbook claude-admin
 
 step "6/9 The keys' public halves"
 pub() { in_vm "sudo cat /home/claude/.ssh/$1.pub" | tr -d '\r'; }
-node_pub=$(pub id_ed25519) root_pub=$(pub id_root_window) gh_pub=$(pub id_github)
+node_pub=$(pub id_ed25519) root_pub=$(pub id_root_window)
 bw_set claude/node-public-key "$node_pub" "the VM's key for the gate"
 bw_set claude/root-window-public-key "$root_pub" "the VM's key for node windows"
+# The VM used to clone over SSH with a read-only deploy key; it clones the
+# public repo over HTTPS now, so that key goes.
 slug=$(git -C "$repo" remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')
+old_title="claude-admin (read-only)"
 if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
-  if grep -qxF "$(cut -d' ' -f1,2 <<<"$gh_pub")" <<<"$(gh api "repos/$slug/keys" --jq '.[].key')"; then
-    echo "    The deploy key is on GitHub."
-  elif confirm "Add the VM's deploy key to $slug on GitHub, read-only?"; then
-    gh api -X POST "repos/$slug/keys" -f title="claude-admin (read-only)" -f key="$gh_pub" -F read_only=true >/dev/null
-    echo "    Added (read-only)."
+  old_ids=$(gh api "repos/$slug/keys" --jq ".[] | select(.title == \"$old_title\") | .id")
+  if [[ -n "$old_ids" ]] && confirm "Remove the VM's old deploy key (\"$old_title\") from $slug on GitHub? It isn't used any more."; then
+    for id in $old_ids; do gh api -X DELETE "repos/$slug/keys/$id" >/dev/null; done
+    echo "    Removed."
   fi
 else
-  echo "    No gh CLI signed in. Add this key at https://github.com/$slug/settings/keys"
-  echo "    as \"claude-admin\", with \"Allow write access\" OFF:"
-  echo "    $gh_pub"
+  echo "    If https://github.com/$slug/settings/keys still lists \"$old_title\", delete it: it isn't used any more."
 fi
 
 # --- 7 --------------------------------------------------------------------------
@@ -195,14 +195,13 @@ run_playbook claude-admin
 
 # The clone must be there before Claude Code can run in it. Say why it isn't.
 if ! in_vm "sudo test -d $ca_dir/.git"; then
-  if ! in_vm "sudo -iu claude git ls-remote $(printf %q "$ca_repo") HEAD" >/dev/null 2>&1; then
-    echo "    The VM has no copy of the repo: GitHub doesn't accept its deploy key yet." >&2
-    echo "    Add this key at https://github.com/$slug/settings/keys as \"claude-admin\"," >&2
-    echo "    with \"Allow write access\" OFF, then run this script again:" >&2
-    echo "    $gh_pub" >&2
+  if ! err=$(in_vm "sudo -iu claude git ls-remote $(printf %q "$ca_repo") HEAD" 2>&1 >/dev/null); then
+    echo "    The VM has no copy of the repo: it can't reach $ca_repo." >&2
+    echo "    $err" >&2
+    echo "    Check the VM's internet access, then run this script again." >&2
   else
-    echo "    The VM has no copy of the repo: claude-admin.yml hasn't run since the deploy" >&2
-    echo "    key was added. Run this script again and answer y to \"Apply claude-admin.yml?\"." >&2
+    echo "    The VM has no copy of the repo: claude-admin.yml wasn't applied. Run this" >&2
+    echo "    script again and answer y to \"Apply claude-admin.yml?\"." >&2
   fi
   exit 1
 fi
