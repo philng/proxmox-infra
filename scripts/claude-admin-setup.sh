@@ -87,6 +87,8 @@ vm_name=$(sed -n 's/^claude_admin_hostname: *//p' "$repo/ansible/inventory/group
 domain=$(sed -n 's/^local_domain: *//p' "$repo/ansible/inventory/group_vars/all/dns.yml")
 admin=$(sed -n 's/^admin_user: *//p' "$repo/ansible/inventory/group_vars/all/users.yml")
 vm="$admin@$vm_name.$domain"
+ca_dir=$(sed -n 's/^claude_admin_dir: *//p' "$repo/ansible/inventory/group_vars/all/claude-admin.yml")
+ca_repo=$(sed -n 's/^claude_admin_repo: *//p' "$repo/ansible/inventory/group_vars/all/claude-admin.yml")
 in_vm() { ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$vm" "$@"; }
 
 run_playbook() { # playbook [args]
@@ -191,9 +193,23 @@ run_playbook claude-gate
 run_playbook firewall
 run_playbook claude-admin
 
+# The clone must be there before Claude Code can run in it. Say why it isn't.
+if ! in_vm "sudo test -d $ca_dir/.git"; then
+  if ! in_vm "sudo -iu claude git ls-remote $(printf %q "$ca_repo") HEAD" >/dev/null 2>&1; then
+    echo "    The VM has no copy of the repo: GitHub doesn't accept its deploy key yet." >&2
+    echo "    Add this key at https://github.com/$slug/settings/keys as \"claude-admin\"," >&2
+    echo "    with \"Allow write access\" OFF, then run this script again:" >&2
+    echo "    $gh_pub" >&2
+  else
+    echo "    The VM has no copy of the repo: claude-admin.yml hasn't run since the deploy" >&2
+    echo "    key was added. Run this script again and answer y to \"Apply claude-admin.yml?\"." >&2
+  fi
+  exit 1
+fi
+
 # --- 9 --------------------------------------------------------------------------
 step "9/9 Claude Code's sign-in and Remote Control"
-as_claude() { printf 'sudo -iu claude sh -c %q' "cd /home/claude/proxmox-infra && $*"; }
+as_claude() { printf 'sudo -iu claude sh -c %q' "cd $ca_dir && $*"; }
 if in_vm "sudo test -f /home/claude/.claude/.credentials.json"; then
   echo "    Claude Code is signed in."
 else
