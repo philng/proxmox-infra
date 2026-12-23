@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs playbooks/claude-admin.yml against a fresh Debian 13 container, the
 # way scripts/claude-admin-setup.sh runs it against the real VM: the preview
-# (--check --diff), a run before GitHub accepts the deploy key, the preview
-# after it does, the real run, then the real run again, which must change
+# (--check --diff), a run while GitHub can't be reached, the preview after
+# that (account there, nothing cloned yet), the real run, then the real run again, which must change
 # nothing. CI runs it on every change to the playbook or what it uses, so a
 # package the cloud image lacks or a step that isn't idempotent fails here
 # instead of on the VM.
@@ -10,7 +10,7 @@
 #   scripts/test-claude-admin-vm.sh            # needs docker and the toolchain
 #   KEEP=1 scripts/test-claude-admin-vm.sh     # leave the container running
 #
-# Nothing here reaches the node, a guest, GitHub's deploy keys or Bitwarden:
+# Nothing here reaches the node, a guest, GitHub or Bitwarden:
 # the "repo" it clones is a copy of this checkout inside the container, and
 # Claude Code stays signed out, so Remote Control isn't started.
 set -euo pipefail
@@ -84,13 +84,12 @@ if ! run --check --diff; then
   fail=1
 fi
 
-# As in scripts/claude-admin-setup.sh: step 5 runs before GitHub has the
-# deploy key, so the first real run can't clone; the preview at step 8 then
-# finds the account and the key but no clone yet.
-echo "==> A real run before GitHub accepts the deploy key"
+# A first run that can't reach the repo (GitHub down, a dropped connection)
+# must still finish, and the next preview finds the account but no clone.
+echo "==> A real run while the repo can't be reached"
 run -e claude_admin_repo=/srv/not-there.git || { echo "FAIL  the run without the repo" >&2; exit 1; }
 
-echo "==> The preview once the key works (account there, nothing cloned yet)"
+echo "==> The preview after that (account there, nothing cloned yet)"
 if ! run --check --diff; then
   echo "FAIL  the preview before the first clone" >&2
   fail=1

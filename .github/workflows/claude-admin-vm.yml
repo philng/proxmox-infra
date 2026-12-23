@@ -1,6 +1,6 @@
 # Runs playbooks/claude-admin.yml against a fresh Debian 13 container
 # (scripts/test-claude-admin-vm.sh): preview, real run, and a re-run that must
-# change nothing. No Proxmox, GitHub deploy key, Bitwarden or Claude
+# change nothing. No Proxmox, GitHub, Bitwarden or Claude
 # credentials; it never reaches the node.
 #
 # Only runs when the admin VM's playbook or something it uses changes.

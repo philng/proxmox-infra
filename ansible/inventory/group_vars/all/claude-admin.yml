@@ -21,10 +21,10 @@ claude_admin_image_dir: /var/lib/vz/template/iso
 claude_admin_image: debian-13-genericcloud-amd64.img
 
 # Inside the VM: the account Claude Code runs as (no sudo, no password) and
-# its clone of this repo, which it can read but not push (a read-only
-# deploy key).
+# its clone of this repo, which it can read but not push: the repo is public,
+# so it's cloned over HTTPS with no credentials at all.
 claude_admin_user: claude
 claude_admin_dir: /home/claude/proxmox-infra
-claude_admin_repo: git@github.com:philng/proxmox-infra.git
+claude_admin_repo: https://github.com/philng/proxmox-infra.git
 claude_admin_branch: main
 claude_admin_rc_name: Proxmox admin

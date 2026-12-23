@@ -17,8 +17,7 @@ scripts/claude-admin-setup.sh --add-unlock-key phone  # your phone's Shortcuts k
 The script turns the VM on in `.env`, puts Debian's cloud image on the node
 (`playbooks/vm-media.yml`), creates the VM on `local-lvm` (`scripts/apply.sh`),
 runs `playbooks/claude-admin.yml` inside it, stores the VM's public keys in
-Bitwarden, adds its deploy key to GitHub read-only (with the `gh` CLI),
-installs the gate and firewall on the node, and walks you through Claude
+Bitwarden, installs the gate and firewall on the node, and walks you through Claude
 Code's sign-in. Settings: `inventory/group_vars/all/claude-admin.yml`.
 
 **Manual, once:**
@@ -41,7 +40,7 @@ Code's sign-in. Settings: `inventory/group_vars/all/claude-admin.yml`.
 | | |
 |---|---|
 | `claude` account | Claude Code runs here. No sudo, no password, no SSH login |
-| Keys | Made in the VM, never copied out: the gate key, the node-window key, the GitHub deploy key (read-only) |
+| Keys | Made in the VM, never copied out: the gate key and the node-window key. GitHub needs none: the public repo is cloned over HTTPS, with no credentials, so it can't push |
 | `~/proxmox-infra` | The clone, plus `.env` copied from yours without any token or secret, your `hosts.yml` and `home.yml`, and the Bitwarden IDs |
 | `claude-unlocked CMD` | Runs CMD with what the open window hands out, in memory only. Locked, it stops and says so |
 | Managed settings | Web search and fetch allowed; `claude-unlocked` and root on the node ask first (Remote Control shows the question on your phone); `git push`, `gh`, `.env` and `~/.ssh` refused; tofu refused until the state moves to the VM (`claude_admin_tofu: true`) |
@@ -118,6 +117,6 @@ After changing any of them: `ansible-playbook playbooks/claude-gate.yml`
 Remove the keys from Bitwarden and re-run the playbook (the accounts then
 accept no key), or on the node: `claude-window off` and delete
 `/var/lib/claude/.ssh/authorized_keys`. Delete the `proxmox-infra-claude`
-machine account's token in Bitwarden and the deploy key on GitHub. The VM
+machine account's token in Bitwarden. The VM
 itself has `prevent_destroy`, like every guest, so removing it is a change
 to the repo, not a setting.
